@@ -390,6 +390,8 @@ describe("制約つきの型", () => {
       ...probes("saniwa.session.Digest", true, [{ bytes: "00".repeat(32) }]),
       ...probes("saniwa.session.Digest", false, [{ bytes: "00".repeat(31) }, { bytes: "00".repeat(33) }, { bytes: "" }, null]),
       ...probes("saniwa.session.AsciiBytes", true, [{ bytes: "" }, { bytes: "ff" }]),
+      ...probes("saniwa.session.AcrValue", true, ["https://op.example/acr/password", "https://op.example/acr#password"]),
+      ...probes("saniwa.session.AcrValue", false, ["password", "0", "", null]),
       ...probes("saniwa.session.ClientId", true, ["c1", "あ"]),
       ...probes("saniwa.session.ClientId", false, ["", null]),
       ...probes("saniwa.synthetic.Link", true, ["https://a/", "APP:/x"]),

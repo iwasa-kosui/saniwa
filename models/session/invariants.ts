@@ -21,6 +21,7 @@ import {
   partial,
   reach,
   setLit,
+  setOf,
   some,
   stricter,
 } from "../../src/dsl/core.ts";
@@ -29,7 +30,7 @@ import * as dc from "./decisions.ts";
 import * as rq from "./requirements.ts";
 import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredClients } from "./redirect-uri.ts";
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
-import { idTokenLifetime, issuer } from "./id-token.ts";
+import { authenticationContext, idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import { codeDiscardable, requestDiscardable, tokenDiscardable } from "./discardable-records.ts";
 import { requestCookieLimit, retainedRequestCookies } from "./request-cookie-limit.ts";
@@ -41,7 +42,7 @@ import { accessTokenRepresentatives, browserRepresentatives, grantedScopeTable, 
 import { browserIdOf, codeIdOf, requestBindingOf, secretDigestOf } from "./confidential-values.ts";
 import { userInfo } from "./user-info.ts";
 import { securityInvariants, securityReaches } from "./security.ts";
-import { AccessToken, AccountId, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, GrantedScope, Scope, ScopeParam, ScopeToken, SignInResponse, StartResponse, Token, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
+import { AccessToken, AccountId, AcrValue, Advance, ApplicationType, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthRequest, BasicCredential, BodySecret, BrowserId, BrowserSecret, CodeId, Context, Decision, ErrorPage, InteractionPage, Refusal, refusalReasons, ChallengeMethodParam, ClientAuthentication, ClientCredentials, ClaimName, ClientId, ClientSecret, ClientState, CodeChallenge, CodeVerifier, Consent, Duration, ErrorCode, ExchangeInput, Failure, GrantTypeParam, HeaderCredentials, HeaderValue, MetadataValue, NoRedirectReason, Nonce, Operation, PageReason, PkceRequirement, Prompt, RedirectError, RedirectUri, RequestBindingId, RequestCookie, RequestId, RequestObjectUse, RequestSecret, RequestState, ResponseTypeParam, GrantedScope, Scope, ScopeParam, ScopeToken, SignInResponse, StartResponse, Token, TokenError, TokenId, TokenParams, TokenState, UriParts, UriScheme } from "./types.ts";
 import {
   accountIds,
   accounts,
@@ -1329,6 +1330,31 @@ export const idTokenBound = invariant(
         .and(tokens.at(grant.get("token")).get("idToken").get("expiresAt").eq(grant.get("at").add(durationSeconds(idTokenLifetime)))))),
 );
 
+export const acrAnnounced = invariant(
+  "acrAnnounced",
+  {
+    id: "session/invariant/acr-announced",
+    title:
+      "交換で作るすべての ID Token の acr は、設定の認証の水準と一致する。値があれば、メタデータの acr_values_supported はその値だけで、claims_supported は acr を含む。値が無ければ、acr_values_supported は省き、claims_supported は acr を含まない",
+    basis: [
+      applies(rq.coreIdTokenAcr),
+      applies(rq.discoveryAcrValuesSupported),
+      applies(rq.discoveryClaimsSupported),
+      byDecision(dc.acrDecision),
+    ],
+  },
+  grants.forall("grant", (grant) =>
+    tokens.at(grant.get("token")).get("idToken").get("acr").eq(authenticationContext)
+      .and(matchOption(authenticationContext, {
+        Some: arm("value", (value) =>
+          providerMetadata.call().get("acrValuesSupported").eq(some(setLit(AcrValue, value)))
+            .and(providerMetadata.call().get("claimsSupported").contains(ClaimName.lit("acr")))),
+        None: () =>
+          providerMetadata.call().get("acrValuesSupported").eq(none(setOf(AcrValue)))
+            .and(providerMetadata.call().get("claimsSupported").contains(ClaimName.lit("acr")).not()),
+      }))),
+);
+
 const pkceOptional = (client: ReturnType<typeof ClientId.lit>) =>
   registeredClients.keys().contains(client)
     .and(registeredClients.at(client).get("authentication").neq(ClientAuthentication.of("NoAuthentication")))
@@ -1920,7 +1946,7 @@ export const invariants = [
   discardedRequestUnobservable, discardedTokenUnobservable, discardedCodeHasNoUsableToken, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
-  pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,
+  pkceEnforced, idTokenBound, acrAnnounced, unsupportedParametersRejected, authorizationResponseBound,
   tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent, ...securityInvariants,
 ] as const;
 

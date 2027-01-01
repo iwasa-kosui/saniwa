@@ -1,5 +1,5 @@
 import { defineRequirement } from "../../src/dsl/core.ts";
-import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700, oidcDiscovery, rfc8414, rfc9207, owaspAsvs, rfc6265 } from "./documents.ts";
+import { oidcCore, oidcDcr, oidcPromptCreate, rfc3986, rfc6749, rfc7636, rfc8252, rfc9110, rfc9700, oidcDiscovery, rfc8414, rfc9207, owaspAsvs, rfc6265, rfc9470 } from "./documents.ts";
 import { clientDocumentRequirements } from "./client-document-requirements.ts";
 import { tokenRequirements } from "./token-requirements.ts";
 
@@ -1928,6 +1928,84 @@ export const coreIdTokenNonceUntouched = defineRequirement({
   condition: "nonce を受け取ったとき",
 });
 
+export const coreIdTokenAcr = defineRequirement({
+  id: "oidc-core/id-token/acr",
+  title: "acr は、行った認証が満たした認証の水準を示す",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "OPTIONAL",
+  quote: "identifies the Authentication Context Class that the authentication performed satisfied",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "acr クレーム",
+});
+
+export const coreIdTokenAcrRegisteredName = defineRequirement({
+  id: "oidc-core/id-token/acr-registered-name",
+  title: "acr の値には、絶対 URI か登録名を使う",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "SHOULD",
+  quote: "registered name SHOULD be used as the acr value",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "acr の値を決めるとき",
+});
+
+export const coreIdTokenAcrRegisteredMeaning = defineRequirement({
+  id: "oidc-core/id-token/acr-registered-meaning",
+  title: "登録名を、登録と違う意味で使わない",
+  document: oidcCore,
+  section: "2",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#IDToken",
+  keyword: "MUST NOT",
+  quote: "registered names MUST NOT be used with a different meaning than that which is registered.",
+  quoteVerified: true,
+  subject: "その他",
+  condition: "登録名を acr の値に使う者",
+});
+
+export const coreAcrValuesVoluntary = defineRequirement({
+  id: "oidc-core/auth-request/acr-values-voluntary",
+  title: "acr_values は、acr を任意のクレームとして要求する",
+  document: oidcCore,
+  section: "3.1.2.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest",
+  keyword: "語なし",
+  quote: "The acr Claim is requested as a Voluntary Claim by this parameter.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "acr_values パラメーター",
+});
+
+export const coreAcrSessionValue = defineRequirement({
+  id: "oidc-core/acr/session-value",
+  title: "任意の acr の要求には、現在のセッションの acr を返す",
+  document: oidcCore,
+  section: "5.5.1.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#acrSemantics",
+  keyword: "SHOULD",
+  quote: "the Authorization Server SHOULD return the session's current acr as the value of the acr Claim.",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "acr が任意のクレームで、要求された値を返せないとき",
+});
+
+export const coreAcrValuesMti = defineRequirement({
+  id: "oidc-core/server-mti/acr-values",
+  title: "acr_values による認証の水準の要求に対応する",
+  document: oidcCore,
+  section: "15.1",
+  url: "https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI",
+  keyword: "MUST",
+  quote: "OPs MUST support requests for specific Authentication Context Class Reference values via the acr_values parameter",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "acr_values で値を指定されたとき。このパラメーターで最低限必要な対応は、指定されてもエラーにしないことである",
+});
+
 export const coreIdTokenSigned = defineRequirement({
   id: "oidc-core/id-token/signed",
   title: "ID Token に署名する",
@@ -2461,6 +2539,45 @@ export const discoveryRequestUriDefault = defineRequirement({
   condition: "request_uri_parameter_supported を省略したとき",
 });
 
+export const discoveryAcrValuesSupported = defineRequirement({
+  id: "oidc-discovery/metadata/acr-values-supported",
+  title: "対応する認証の水準を、メタデータで示す",
+  document: oidcDiscovery,
+  section: "3",
+  url: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata",
+  keyword: "OPTIONAL",
+  quote: "JSON array containing a list of the Authentication Context Class References that this OP supports.",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "acr_values_supported",
+});
+
+export const rfc9470AcrNecessary = defineRequirement({
+  id: "rfc9470/acr-values/necessary",
+  title: "要求された acr を、要求の成功に必要な条件として扱う",
+  document: rfc9470,
+  section: "5",
+  url: "https://www.rfc-editor.org/rfc/rfc9470.html#section-5",
+  keyword: "SHOULD",
+  quote: "the authorization server SHOULD consider the requested acr value as necessary for successfully fulfilling the request",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "アクセストークンのために acr_values で認証の水準を要求されたとき",
+});
+
+export const rfc9470MetadataSignal = defineRequirement({
+  id: "rfc9470/metadata/honor-signal",
+  title: "acr_values_supported の公開は、acr_values と max_age に従う合図である",
+  document: rfc9470,
+  section: "7",
+  url: "https://www.rfc-editor.org/rfc/rfc9470.html#section-7",
+  keyword: "語なし",
+  quote: "signals that the authorization server will understand and honor the acr_values and max_age parameters",
+  quoteVerified: true,
+  subject: "明示なし",
+  condition: "acr_values_supported を公開するとき",
+});
+
 export const discoveryJson = defineRequirement({
   id: "oidc-discovery/configuration/json",
   title: "メタデータを application/json で返す",
@@ -2663,6 +2780,12 @@ export const requirements = [
   coreIdTokenAuthTime,
   coreIdTokenNonce,
   coreIdTokenNonceUntouched,
+  coreIdTokenAcr,
+  coreIdTokenAcrRegisteredName,
+  coreIdTokenAcrRegisteredMeaning,
+  coreAcrValuesVoluntary,
+  coreAcrSessionValue,
+  coreAcrValuesMti,
   coreIdTokenSigned,
   coreIdTokenRs256,
   coreScopeOpenid,
@@ -2704,6 +2827,9 @@ export const requirements = [
   discoveryScopeOpenid,
   discoveryRs256,
   discoveryRequestUriDefault,
+  discoveryAcrValuesSupported,
+  rfc9470AcrNecessary,
+  rfc9470MetadataSignal,
   discoveryJson,
   discoverySuccess,
   ...tokenRequirements,

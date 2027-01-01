@@ -221,4 +221,17 @@ export const oauthCimd = defineDocument({
   },
 });
 
-export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs, rfc7591, oauthCimd] as const;
+export const rfc9470 = defineDocument({
+  id: "rfc9470",
+  title: "RFC 9470",
+  version: "RFC 9470",
+  url: "https://www.rfc-editor.org/rfc/rfc9470.html",
+  keywordNotice: {
+    section: "1.1",
+    url: "https://www.rfc-editor.org/rfc/rfc9470.html#section-1.1",
+    quote: "are to be interpreted as described in BCP 14",
+    quoteVerified: true,
+  },
+});
+
+export const documents = [oidcCore, oidcPromptCreate, rfc6749, rfc6750, rfc7636, rfc9700, rfc8252, oidcDcr, rfc3986, rfc9110, oidcDiscovery, rfc9207, rfc8414, rfc6265, owaspAsvs, rfc7591, oauthCimd, rfc9470] as const;

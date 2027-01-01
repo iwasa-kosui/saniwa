@@ -2,6 +2,7 @@
 package saniwa.session;
 
 import java.util.Objects;
+import saniwa.runtime.Option;
 import saniwa.runtime.ValueSet;
 
 public record ProviderMetadata(
@@ -22,7 +23,8 @@ public record ProviderMetadata(
   ValueSet<MetadataValue> promptValuesSupported,
   boolean requestParameterSupported,
   boolean requestUriParameterSupported,
-  boolean authorizationResponseIssParameterSupported
+  boolean authorizationResponseIssParameterSupported,
+  Option<ValueSet<AcrValue>> acrValuesSupported
 ) {
   public ProviderMetadata {
     Objects.requireNonNull(issuer, "issuer");
@@ -40,6 +42,7 @@ public record ProviderMetadata(
     Objects.requireNonNull(tokenEndpointAuthMethodsSupported, "tokenEndpointAuthMethodsSupported");
     Objects.requireNonNull(codeChallengeMethodsSupported, "codeChallengeMethodsSupported");
     Objects.requireNonNull(promptValuesSupported, "promptValuesSupported");
+    Objects.requireNonNull(acrValuesSupported, "acrValuesSupported");
   }
 
   public ProviderMetadata withIssuer(ServerUri issuer) {
@@ -61,7 +64,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -84,7 +88,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -107,7 +112,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -130,7 +136,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -153,7 +160,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -176,7 +184,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -199,7 +208,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -222,7 +232,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -245,7 +256,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -268,7 +280,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -291,7 +304,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -314,7 +328,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -337,7 +352,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -360,7 +376,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -383,7 +400,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -406,7 +424,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -429,7 +448,8 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 
@@ -452,7 +472,32 @@ public record ProviderMetadata(
       promptValuesSupported,
       requestParameterSupported,
       requestUriParameterSupported,
-      authorizationResponseIssParameterSupported
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
+    );
+  }
+
+  public ProviderMetadata withAcrValuesSupported(Option<ValueSet<AcrValue>> acrValuesSupported) {
+    return new ProviderMetadata(
+      issuer,
+      authorizationEndpoint,
+      tokenEndpoint,
+      userinfoEndpoint,
+      jwksUri,
+      scopesSupported,
+      claimsSupported,
+      responseTypesSupported,
+      responseModesSupported,
+      grantTypesSupported,
+      subjectTypesSupported,
+      idTokenSigningAlgValuesSupported,
+      tokenEndpointAuthMethodsSupported,
+      codeChallengeMethodsSupported,
+      promptValuesSupported,
+      requestParameterSupported,
+      requestUriParameterSupported,
+      authorizationResponseIssParameterSupported,
+      acrValuesSupported
     );
   }
 }

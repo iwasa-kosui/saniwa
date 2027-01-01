@@ -17,14 +17,15 @@ import {
   setOf,
   unitT,
   applies,
+  stricter,
 } from "../../src/dsl/core.ts";
-import { clientSecretBounds, durationRange, grantedScope, parameterBounds, promptBounds, serverUris, uriParts,
+import { acrDecision, clientSecretBounds, durationRange, grantedScope, parameterBounds, promptBounds, serverUris, uriParts,
   metadataByRule,
   responseAsData,
   storedDigests,
   unguessableSecrets,
 } from "./decisions.ts";
-import { pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute,
+import { coreIdTokenAcrRegisteredName, pkceS256, pkceVerifierFormat, rfc6749RedirectAbsolute,
   rfcCredentialGuessing,
   rfcErrorCodes,
   rfcPasswordBruteForce,
@@ -196,6 +197,13 @@ export const ServerUri = defineUri("ServerUri", {
     id: "session/server-uri/absolute",
     title: "発行者の識別子とエンドポイントは、絶対 URI として解釈できる文字列である",
     basis: [byDecision(serverUris)],
+  },
+});
+export const AcrValue = defineUri("AcrValue", {
+  constraint: {
+    id: "session/acr-value/format",
+    title: "認証の水準を表す値は、スキームを持つ絶対 URI である",
+    basis: [stricter(coreIdTokenAcrRegisteredName, "登録名を受け付けず、絶対 URI だけを受け付ける。"), byDecision(acrDecision)],
   },
 });
 export const AsciiBytes = defineBytes("AsciiBytes", {});
@@ -468,6 +476,7 @@ export const IdTokenClaims = defineRecord("IdTokenClaims", {
   issuedAt: intT,
   authTime: intT,
   nonce: optionOf(Nonce),
+  acr: optionOf(AcrValue),
 });
 
 export const Token = defineRecord("Token", {
@@ -644,6 +653,7 @@ export const ProviderMetadata = defineRecord("ProviderMetadata", {
   requestParameterSupported: boolT,
   requestUriParameterSupported: boolT,
   authorizationResponseIssParameterSupported: boolT,
+  acrValuesSupported: optionOf(setOf(AcrValue)),
 });
 
 export const allTypes = [
@@ -660,5 +670,6 @@ export const allTypes = [
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
   AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
+  AcrValue,
   PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
 ] as const;

@@ -1514,11 +1514,12 @@ type IdTokenClaims struct {
 	IssuedAt  value.Int
 	AuthTime  value.Int
 	Nonce     value.Option[Nonce]
+	Acr       value.Option[AcrValue]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r IdTokenClaims) WriteKey(key *value.Key) {
-	key.Fields(r.Issuer, r.Subject, r.Audience, r.ExpiresAt, r.IssuedAt, r.AuthTime, r.Nonce)
+	key.Fields(r.Issuer, r.Subject, r.Audience, r.ExpiresAt, r.IssuedAt, r.AuthTime, r.Nonce, r.Acr)
 }
 
 // session/scope-param/format: scope は1024文字以下の ASCII の文字列である。空文字列は、パラメーターが無いことを表す
@@ -1912,6 +1913,7 @@ type ProviderMetadata struct {
 	RequestParameterSupported                  bool
 	RequestUriParameterSupported               bool
 	AuthorizationResponseIssParameterSupported bool
+	AcrValuesSupported                         value.Option[value.Set[AcrValue]]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
@@ -1935,6 +1937,7 @@ func (r ProviderMetadata) WriteKey(key *value.Key) {
 		r.RequestParameterSupported,
 		r.RequestUriParameterSupported,
 		r.AuthorizationResponseIssParameterSupported,
+		r.AcrValuesSupported,
 	)
 }
 
@@ -2571,6 +2574,25 @@ type RegistrationFindings struct {
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r RegistrationFindings) WriteKey(key *value.Key) {
 	key.Fields(r.Violations, r.Warnings, r.Unevaluated)
+}
+
+// session/acr-value/format: 認証の水準を表す値は、スキームを持つ絶対 URI である
+type AcrValue struct{ text value.Text }
+
+// ParseAcrValue は、制約に反する文字列をエラーにする。
+func ParseAcrValue(input string) (AcrValue, error) {
+	parsed, err := value.ParseText("AcrValue", input, value.URI)
+	return AcrValue{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v AcrValue) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v AcrValue) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
 }
 
 // session/uri-parts/path-segment: パスを区切った要素は ASCII の文字列である

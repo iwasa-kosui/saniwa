@@ -12,6 +12,7 @@ export const createDiscovery = (metadata: ProviderMetadata) => async (): Promise
     jwks_uri: metadata.jwksUri,
     scopes_supported: [...metadata.scopesSupported],
     claims_supported: [...metadata.claimsSupported],
+    ...(metadata.acrValuesSupported.kind === "Some" ? { acr_values_supported: [...metadata.acrValuesSupported.value] } : {}),
     response_types_supported: [...metadata.responseTypesSupported],
     response_modes_supported: [...metadata.responseModesSupported],
     grant_types_supported: [...metadata.grantTypesSupported],

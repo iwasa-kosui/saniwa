@@ -2,16 +2,16 @@ import {
   applies, arm, because, bool, boolT, byDecision, constant, constraint, err, fn0, fn1, fn2, fn3, ifElse, int, intT, matchEnum, matchOption, matchSum, none, ok, optionOf, partial, resultOf, setLit, setOf, some, stricter,
 } from "../../src/dsl/core.ts";
 import type { BoolD, FnSpec, P, T, X } from "../../src/dsl/core.ts";
-import { addressClaims, emailClaims, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
+import { addressClaims, claimNames, emailClaims, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
 import { clientAuthenticated } from "./client-auth.ts";
 import * as dec from "./decisions.ts";
-import { issuer, plainHttpsUri } from "./id-token.ts";
+import { authenticationContext, issuer, plainHttpsUri } from "./id-token.ts";
 import { grantedScope, scopeToken, supportedScopes } from "./oauth-scope.ts";
 import { supportedChallengeMethods, supportedResponseTypes } from "./parameters.ts";
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientCredentials, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
+  AccessToken, AcrValue, ClaimName, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientCredentials, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
   HeaderValue, MetadataValue, NoRedirectReason, PageReason, PresentedClient, ProviderMetadata, RedirectError, RedirectUri, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
   TokenRequest, TokenResponse,
 } from "./types.ts";
@@ -557,7 +557,12 @@ export const providerMetadata = fn0(
       userinfoEndpoint: endpoints.get("userInfo"),
       jwksUri: endpoints.get("jwks"),
       scopesSupported: supportedScopes.map("scope", (scope) => scopeToken.call(scope)),
-      claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims),
+      claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims)
+        .union(matchOption(authenticationContext, { Some: () => claimNames("acr"), None: () => setLit(ClaimName) }, {
+          id: "session/discovery/acr-claim",
+          title: "認証の水準を設定した場合だけ、claims_supported に acr を加える",
+          basis: [byDecision(dec.acrDecision)],
+        })),
       responseTypesSupported: supportedResponseTypes,
       responseModesSupported: metadataValues("query"),
       grantTypesSupported: supportedGrantTypes,
@@ -569,6 +574,14 @@ export const providerMetadata = fn0(
       requestParameterSupported: requestObjectSupported,
       requestUriParameterSupported: requestObjectSupported,
       authorizationResponseIssParameterSupported: issInResponseSupported,
+      acrValuesSupported: matchOption(authenticationContext, {
+        Some: arm("value", (value) => some(setLit(AcrValue, value))),
+        None: () => none(setOf(AcrValue)),
+      }, {
+        id: "session/discovery/acr-values",
+        title: "認証の水準を設定した場合だけ、その値を acr_values_supported で公開する",
+        basis: [applies(rq.discoveryAcrValuesSupported), byDecision(dec.acrDecision)],
+      }),
     }),
 );
 

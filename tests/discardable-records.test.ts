@@ -45,7 +45,7 @@ const codeIn = (state: Value): Value =>
 const tokenIn = (state: Value, expiresAt: number): Value =>
   record({
     code: "k1", account: "a1", client: "c1", scopes: set(tag("Openid")), expiresAt, state,
-    idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none }),
+    idToken: record({ issuer: "https://op.example", subject: "a1", audience: "c1", expiresAt: 200, issuedAt: 0, authTime: 0, nonce: none, acr: none }),
   });
 const active = tag("Active");
 const revoked = tag("Revoked");
@@ -147,7 +147,7 @@ describe("一部だけを読み込んだトークンの記録", () => {
   const rules = session.create(standardExterns, session.modelConfig);
   const claims = session.IdTokenClaims.of({
     issuer: session.ServerUri.from("https://op.example"), subject: session.AccountId.from("a1"), audience: session.ClientId.from("c1"),
-    expiresAt: runtime.int(200), issuedAt: runtime.int(0), authTime: runtime.int(0), nonce: runtime.none(),
+    expiresAt: runtime.int(200), issuedAt: runtime.int(0), authTime: runtime.int(0), nonce: runtime.none(), acr: runtime.none(),
   });
   const code = (state: session.CodeState) =>
     session.Code.of({

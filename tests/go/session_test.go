@@ -318,6 +318,46 @@ func TestConfigIsChecked(t *testing.T) {
 	}
 }
 
+func TestAuthenticationContext(t *testing.T) {
+	for _, input := range []string{"password", "0"} {
+		if _, err := session.ParseAcrValue(input); err == nil {
+			t.Errorf("スキームの無い値を受け入れています: %s", input)
+		}
+	}
+	code := session.Code{
+		Account:       account("a1"),
+		Client:        client("c1"),
+		RedirectUri:   value.Must(session.ParseRedirectUri("https://client.example/callback")),
+		CodeChallenge: value.None[session.CodeChallenge](),
+		Nonce:         value.None[session.Nonce](),
+		Scopes:        value.SetOf(session.ScopeOpenid),
+		AuthTime:      value.IntOf(0),
+		ExpiresAt:     value.IntOf(100),
+		State:         session.CodeStateIssued{},
+	}
+	claim := value.Must(session.ParseClaimName("acr"))
+	acr := value.Must(session.ParseAcrValue("https://op.example/acr/password"))
+	for _, configured := range []value.Option[session.AcrValue]{value.Some(acr), value.None[session.AcrValue]()} {
+		config := session.ModelConfig()
+		config.AuthenticationContext = configured
+		p, err := session.New(standard.Externs{}, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !value.Equal(p.IdTokenClaimsOf(code, value.IntOf(0)).Acr, configured) {
+			t.Error("ID Token の acr が設定と違います")
+		}
+		metadata := p.ProviderMetadata()
+		announced := value.MapOption(configured, func(x session.AcrValue) value.Set[session.AcrValue] { return value.SetOf(x) })
+		if !value.Equal(metadata.AcrValuesSupported, announced) {
+			t.Error("acr_values_supported が設定と違います")
+		}
+		if metadata.ClaimsSupported.Has(claim) != configured.IsSome() {
+			t.Error("claims_supported の acr が設定と違います")
+		}
+	}
+}
+
 func secret(text string) session.ClientSecret { return value.Must(session.ParseClientSecret(text)) }
 
 func TestSecretsAreNotShown(t *testing.T) {

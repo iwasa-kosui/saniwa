@@ -1,8 +1,8 @@
-import { applies, arm, because, bool, boolT, byDecision, constant, constraint, durationSeconds, err, extern1Failing, fn1, fn2, int, intT, matchOption, matchResult, none, ok, optionOf, resultOf, some } from "../../src/dsl/core.ts";
+import { applies, arm, because, bool, boolT, byDecision, constant, constraint, durationSeconds, err, extern1Failing, fn1, fn2, int, intT, matchOption, matchResult, none, ok, optionOf, partial, resultOf, some } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
-import { Code, Duration, IdTokenClaims, Nonce, ServerUri, UriError, UriFragment, UriParts, UriQuery, UriScheme, UriUserinfo } from "./types.ts";
+import { AcrValue, Code, Duration, IdTokenClaims, Nonce, ServerUri, UriError, UriFragment, UriParts, UriQuery, UriScheme, UriUserinfo } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -24,6 +24,20 @@ export const idTokenLifetime = constant("idTokenLifetime", Duration, Duration.se
   id: "session/id-token/lifetime",
   title: "ID Token の有効期間を1時間とする",
   basis: [applies(rq.coreIdTokenExp), byDecision(dec.idTokenLifetimeDecision)],
+});
+
+export const authenticationContext = constant("authenticationContext", optionOf(AcrValue), some(AcrValue.lit("https://op.example/acr/password")), {
+  id: "session/config/authentication-context",
+  title: "すべてのログインが満たす認証の水準を、配備ごとに1つまで決める",
+  basis: [
+    applies(rq.coreIdTokenAcr),
+    applies(rq.coreAcrValuesVoluntary),
+    partial(rq.coreAcrSessionValue, "設定に値がある場合は、要求された値にかかわらず、その値を返す。値が無い場合は、返せる認証の水準が無いため、acr を返さない。"),
+    applies(rq.coreAcrValuesMti),
+    applies(rq.discoveryAcrValuesSupported),
+    byDecision(dec.acrDecision),
+    byDecision(dec.acrValuesNotEnforced),
+  ],
 });
 
 export const interpretServerUri = extern1Failing(
@@ -146,6 +160,7 @@ export const idTokenClaimsOf = fn2(
       issuedAt: now,
       authTime: code.get("authTime"),
       nonce: nonceClaimOf.call(code),
+      acr: authenticationContext,
     }),
 );
 

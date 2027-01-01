@@ -14,7 +14,7 @@ import { clientDocumentNotApplied, clientDocumentUnaddressed } from "./client-do
 import { documents } from "./documents.ts";
 import { claimConsts } from "./claims.ts";
 import { endpoints, endpointsAllowed, httpConsts, httpPublicFns } from "./http.ts";
-import { idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
+import { authenticationContext, idTokenLifetime, idTokenLifetimeAllowed, issuer, issuerAllowed } from "./id-token.ts";
 import { invariants, reaches } from "./invariants.ts";
 import { loopbackHosts, redirectUriFindings, registeredClients, registeredClientsAllowed, registrationFindings } from "./redirect-uri.ts";
 import { scopeConsts } from "./oauth-scope.ts";
@@ -50,7 +50,7 @@ export const sessionModule = defineModule({
   notApplied: [...notAppliedRequirements, ...clientDocumentNotApplied],
   types: [...allTypes, ...browserTypes],
   externs: [...externs, interpretClientIdentifier],
-  consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...scopeConsts, ...claimConsts, ...httpConsts, ...clientDocumentConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],
+  consts: [codeLifetime, accessTokenLifetime, requestLifetime, requestCookieLimit, issuer, idTokenLifetime, authenticationContext, registeredClients, loopbackHosts, initialPending, ...parameterConsts, ...scopeConsts, ...claimConsts, ...httpConsts, ...clientDocumentConsts, ...universeConsts, ...browserConsts, ...cookieAttackerConsts],
   fns: [...ruleFns, ...responseFns, ...discardableRecordFns, ...clientDocumentFns],
   publicFns: [registrationFindings, ...httpPublicFns, ...responsePublicFns, browserIdOf, requestBindingOf, tokenIdOf, ...userInfoPublicFns, ...discardableRecordFns, ...clientDocumentPublicFns],
   ruleSets: [redirectUriFindings, registrationFindings],

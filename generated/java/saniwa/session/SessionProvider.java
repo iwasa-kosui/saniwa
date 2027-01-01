@@ -521,7 +521,8 @@ public final class SessionProvider {
       Ints.add(now, config.idTokenLifetime().seconds()),
       now,
       code.authTime(),
-      nonceClaimOf(code)
+      nonceClaimOf(code),
+      config.authenticationContext()
     );
   }
 
@@ -1849,7 +1850,12 @@ public final class SessionProvider {
       config.endpoints().userInfo(),
       config.endpoints().jwks(),
       SUPPORTED_SCOPES.map(scope -> scopeToken(scope)),
-      SUBJECT_CLAIMS.union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(PHONE_CLAIMS),
+      SUBJECT_CLAIMS.union(PROFILE_CLAIMS).union(EMAIL_CLAIMS).union(ADDRESS_CLAIMS).union(PHONE_CLAIMS).union(
+        /* session/discovery/acr-claim */ switch (config.authenticationContext()) {
+          case Option.Some(var ignored) -> ValueSet.of(ClaimName.of("acr"));
+          case Option.None() -> ValueSet.of();
+        }
+      ),
       SUPPORTED_RESPONSE_TYPES,
       ValueSet.of(MetadataValue.of("query")),
       SUPPORTED_GRANT_TYPES,
@@ -1870,7 +1876,11 @@ public final class SessionProvider {
       ),
       REQUEST_OBJECT_SUPPORTED,
       REQUEST_OBJECT_SUPPORTED,
-      ISS_IN_RESPONSE_SUPPORTED
+      ISS_IN_RESPONSE_SUPPORTED,
+      /* session/discovery/acr-values */ switch (config.authenticationContext()) {
+        case Option.Some(var value) -> Option.some(ValueSet.of(value));
+        case Option.None() -> Option.none();
+      }
     );
   }
 

@@ -1,4 +1,4 @@
-import { durationSeconds, int, intT, mapLit, none, setLit } from "../../src/dsl/core.ts";
+import { durationSeconds, int, intT, mapLit, none, setLit, setOf } from "../../src/dsl/core.ts";
 import type { Expr, Module } from "../../src/ir/ir.ts";
 import { Ident, VariantName } from "../../src/ir/name.ts";
 import { rewriteExpr, rewriteModule } from "../../src/ir/transform.ts";
@@ -8,7 +8,7 @@ import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./oauth-scope.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
+import { AccountId, AcrValue, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientState, ErrorCode, ErrorPage, HeaderValue, LoginTarget, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -266,6 +266,16 @@ export const mutants: readonly Mutation[] = [
         const issued = e.fields.find((f) => f.name === "issuedAt");
         return issued === undefined ? e : { ...e, fields: e.fields.map((f) => (f.name === "authTime" ? { ...f, value: issued.value } : f)) };
       }),
+  },
+  changeField("omitAcr", "acrAnnounced", "ID Token に acr を含めない", "idTokenClaimsOf", "acr", none(AcrValue).expr),
+  changeField("hideAcrValues", "acrAnnounced", "メタデータで acr_values_supported を公開しない", "providerMetadata", "acrValuesSupported", none(setOf(AcrValue)).expr),
+  {
+    name: "hideAcrClaim",
+    target: "acrAnnounced",
+    summary: "メタデータの claims_supported に acr を載せない",
+    apply: (m) =>
+      rewriteFnBody(m, "providerMetadata", (e) =>
+        e.kind === "setLit" && e.items.some((item) => item.kind === "strLit" && item.value === "acr") ? { ...e, items: [] } : e),
   },
   changeField("reuseConsentOfOtherClient", "consentRequired", "どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない", "consentMissing", "client", ClientId.lit("c1").expr),
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),

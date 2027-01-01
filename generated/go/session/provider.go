@@ -49,6 +49,8 @@ type Config struct {
 	Issuer ServerUri
 	// session/id-token/lifetime: ID Token の有効期間を1時間とする
 	IdTokenLifetime Duration
+	// session/config/authentication-context: すべてのログインが満たす認証の水準を、配備ごとに1つまで決める
+	AuthenticationContext value.Option[AcrValue]
 	// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
 	RegisteredClients value.Map[ClientId, ClientRegistration]
 	// session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
@@ -58,12 +60,13 @@ type Config struct {
 // ModelConfig は、モデル検査で使う設定を返す。本番では使わない。
 func ModelConfig() Config {
 	return Config{
-		CodeLifetime:        value.Must(ParseDuration(2)),
-		AccessTokenLifetime: value.Must(ParseDuration(1)),
-		RequestLifetime:     value.Must(ParseDuration(4)),
-		RequestCookieLimit:  value.IntOf(2),
-		Issuer:              value.Must(ParseServerUri("https://op.example")),
-		IdTokenLifetime:     value.Must(ParseDuration(3600)),
+		CodeLifetime:          value.Must(ParseDuration(2)),
+		AccessTokenLifetime:   value.Must(ParseDuration(1)),
+		RequestLifetime:       value.Must(ParseDuration(4)),
+		RequestCookieLimit:    value.IntOf(2),
+		Issuer:                value.Must(ParseServerUri("https://op.example")),
+		IdTokenLifetime:       value.Must(ParseDuration(3600)),
+		AuthenticationContext: value.Some(value.Must(ParseAcrValue("https://op.example/acr/password"))),
 		RegisteredClients: value.MapOf(
 			value.EntryOf(
 				value.Must(ParseClientId("c1")),
@@ -133,6 +136,7 @@ func New(externs Externs, config Config) (*Provider, error) {
 		config.RequestCookieLimit,
 		config.Issuer,
 		config.IdTokenLifetime,
+		config.AuthenticationContext,
 		config.RegisteredClients,
 		config.Endpoints,
 	)
@@ -575,6 +579,7 @@ func (p *Provider) IdTokenClaimsOf(code Code, now value.Int) IdTokenClaims {
 		IssuedAt:  now,
 		AuthTime:  code.AuthTime,
 		Nonce:     p.NonceClaimOf(code),
+		Acr:       p.config.AuthenticationContext,
 	}
 }
 
@@ -1961,13 +1966,21 @@ func (p *Provider) TokenResponse(accessToken AccessToken, token Token, now value
 // ProviderMetadata: OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
 func (p *Provider) ProviderMetadata() ProviderMetadata {
 	return ProviderMetadata{
-		Issuer:                           p.config.Issuer,
-		AuthorizationEndpoint:            p.config.Endpoints.Authorization,
-		TokenEndpoint:                    p.config.Endpoints.Token,
-		UserinfoEndpoint:                 p.config.Endpoints.UserInfo,
-		JwksUri:                          p.config.Endpoints.Jwks,
-		ScopesSupported:                  value.MapSet(supportedScopes, func(scope Scope) ScopeToken { return p.ScopeToken(scope) }),
-		ClaimsSupported:                  subjectClaims.Union(profileClaims).Union(emailClaims).Union(addressClaims).Union(phoneClaims),
+		Issuer:                p.config.Issuer,
+		AuthorizationEndpoint: p.config.Endpoints.Authorization,
+		TokenEndpoint:         p.config.Endpoints.Token,
+		UserinfoEndpoint:      p.config.Endpoints.UserInfo,
+		JwksUri:               p.config.Endpoints.Jwks,
+		ScopesSupported:       value.MapSet(supportedScopes, func(scope Scope) ScopeToken { return p.ScopeToken(scope) }),
+		ClaimsSupported: subjectClaims.Union(profileClaims).Union(emailClaims).Union(addressClaims).Union(
+			phoneClaims,
+		).Union(func() value.Set[ClaimName] {
+			// session/discovery/acr-claim: 認証の水準を設定した場合だけ、claims_supported に acr を加える
+			if p.config.AuthenticationContext.IsSome() {
+				return value.SetOf(value.Must(ParseClaimName("acr")))
+			}
+			return value.SetOf[ClaimName]()
+		}()),
 		ResponseTypesSupported:           supportedResponseTypes,
 		ResponseModesSupported:           value.SetOf(value.Must(ParseMetadataValue("query"))),
 		GrantTypesSupported:              supportedGrantTypes,
@@ -1989,6 +2002,13 @@ func (p *Provider) ProviderMetadata() ProviderMetadata {
 		RequestParameterSupported:                  requestObjectSupported,
 		RequestUriParameterSupported:               requestObjectSupported,
 		AuthorizationResponseIssParameterSupported: issInResponseSupported,
+		AcrValuesSupported: func() value.Option[value.Set[AcrValue]] {
+			// session/discovery/acr-values: 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
+			if value2, ok := p.config.AuthenticationContext.Get(); ok {
+				return value.Some(value.SetOf(value2))
+			}
+			return value.None[value.Set[AcrValue]]()
+		}(),
 	}
 }
 

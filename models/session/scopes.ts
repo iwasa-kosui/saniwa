@@ -13,6 +13,7 @@ import {
   grantAuthenticated,
   hintHonored,
   idTokenBound,
+  acrAnnounced,
   invalidDestinationNotRedirected,
   loginPromptHonored,
   maxAgeHonored,
@@ -782,7 +783,7 @@ export const pkceSettings = defineScope({
 export const idToken = defineScope({
   name: "idToken",
   summary:
-    "コードの交換で作る ID Token の内容。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない",
+    "コードの交換で作る ID Token の内容と、認証の水準の公開。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない。acr は設定の値と一致し、メタデータの公開と食い違わない",
   values: valuesOf({
     ...base,
     accounts: ["a1", "a2"],
@@ -798,11 +799,11 @@ export const idToken = defineScope({
     scenarios: [2],
   }),
   actions: [tick, startRequestAction, exchangeAction],
-  invariants: [idTokenBound, singleExchange],
+  invariants: [idTokenBound, acrAnnounced, singleExchange],
   reaches: [reachIdTokenNonce],
-  mutants: ["dropNonce", "authTimeFromExchange"],
+  mutants: ["dropNonce", "authTimeFromExchange", "omitAcr", "hideAcrValues", "hideAcrClaim"],
   excluded: [
-    "署名と JWT の符号化は扱わない。リクエスト内の認証は選ばず、初期状態の認証だけを使う。認証の時刻をコードに記録することは maxAge などの検査範囲で確認する。code_verifier は1個、時刻は 0 から 2 までを選ぶ",
+    "署名と JWT の符号化は扱わない。リクエスト内の認証は選ばず、初期状態の認証だけを使う。認証の時刻をコードに記録することは maxAge などの検査範囲で確認する。code_verifier は1個、時刻は 0 から 2 までを選ぶ。モデルは、認証の水準に値がある設定だけを扱う。値が無い設定は、評価器と各言語の単体テストで確認する",
   ],
 });
 
