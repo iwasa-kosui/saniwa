@@ -1,0 +1,189 @@
+import fs from "node:fs";
+import path from "node:path";
+import { key } from "../../src/eval/eval.ts";
+import type { Value } from "../../src/eval/eval.ts";
+import type { Case } from "./wire.ts";
+
+export type ClientDocumentStep = Case & { readonly label: string; readonly expected: string };
+
+const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
+const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
+const set = (...items: readonly Value[]): Value => ({ kind: "set", items });
+const none = tag("None");
+const some = (v: Value): Value => tag("Some", v);
+const methods = (...names: readonly string[]): Value => some(set(...names));
+
+const client = "https://client.example/client.json";
+const withPort = "https://client.example:443/client.json";
+const callback = "https://client.example/callback";
+const loopback = "http://127.0.0.1:8080/callback";
+
+const step = (label: string, fn: string, args: readonly Value[], expected: Value): ClientDocumentStep => ({ label, fn, args, expected: key(expected) });
+
+const acceptedUrls: readonly string[] = [
+  client,
+  withPort,
+  "https://client.example:8443/client.json",
+  "https://client.example/a//b",
+  "https://client.example/client/",
+  "https://client.example/.well-known/client",
+  "https://client.example/.../client.json",
+  "https://client.example/%2e%2e%2e/client.json",
+  "https://client.example/a..b/client.json",
+  "https://client.example/%63lient.json",
+  "https://client.example/a%2F..%2Fb",
+  "https://127.0.0.1/client.json",
+  "https://[::1]:8443/client.json",
+];
+
+const dotSegments = [".", "..", "%2e", "%2E", ".%2e", ".%2E", "%2e.", "%2E.", "%2e%2e", "%2e%2E", "%2E%2e", "%2E%2E"];
+
+const rejectedUrls: readonly (readonly [string, string])[] = [
+  ["スキームが http", "http://client.example/client.json"],
+  ["独自スキーム", "com.example.app:/client.json"],
+  ["URL でない識別子", "c1"],
+  ["スキームが大文字", "HTTPS://client.example/client.json"],
+  ["ホストが大文字", "https://CLIENT.example/client.json"],
+  ["ホストがパーセントエンコードを含む", "https://client%2Eexample/client.json"],
+  ["ホストの末尾がドット", "https://client.example./client.json"],
+  ["ホストが無い", "https:///client.json"],
+  ["パスが無い", "https://client.example"],
+  ["パスが / だけ", "https://client.example/"],
+  ["ポートの後のパスが / だけ", "https://client.example:8443/"],
+  ["クエリを含む", "https://client.example/client.json?a=1"],
+  ["空のクエリを含む", "https://client.example/client.json?"],
+  ["フラグメントを含む", "https://client.example/client.json#a"],
+  ["空のフラグメントを含む", "https://client.example/client.json#"],
+  ["userinfo を含む", "https://user:pass@client.example/client.json"],
+  ["空の userinfo を含む", "https://@client.example/client.json"],
+  ...dotSegments.flatMap((segment): readonly (readonly [string, string])[] => [
+    [`パスの途中に ${segment} の要素を含む`, `https://client.example/a/${segment}/client.json`],
+    [`パスの最後が ${segment} の要素である`, `https://client.example/a/${segment}`],
+    [`パスが ${segment} の要素だけである`, `https://client.example/${segment}`],
+  ]),
+];
+
+const issuerParts = { scheme: "https", hasAuthority: true, userinfo: none, host: "op.example", port: none, path: "", query: none, fragment: none };
+
+const urlSteps: readonly ClientDocumentStep[] = [
+  ...acceptedUrls.map((url) => step(`${url} を、文書の URL として認める`, "isClientIdentifierUrl", [url], true)),
+  ...rejectedUrls.map(([what, url]) => step(`${what} client_id は、文書の URL として認めない: ${url}`, "isClientIdentifierUrl", [url], false)),
+  step("発行者の識別子と部品がすべて等しければ、認めない", "differsFromIssuer", [record(issuerParts)], false),
+  step("既定のポートを明示した値は、発行者の識別子と区別する", "differsFromIssuer", [record({ ...issuerParts, port: some("443") })], true),
+  step("発行者の識別子にパスを加えた値は、発行者の識別子と区別する", "differsFromIssuer", [record({ ...issuerParts, path: "/client.json" })], true),
+];
+
+const document = {
+  clientId: some(client),
+  redirectUris: set(callback),
+  applicationType: none,
+  authMethods: none,
+  authMethod: none,
+  grantTypes: none,
+  responseTypes: none,
+  credentials: set(),
+} satisfies Readonly<Record<string, Value>>;
+type Changed = Partial<Readonly<Record<keyof typeof document, Value>>>;
+
+const responseOf = (changed: Changed, status = 200): Value => record({ status, document: some(record({ ...document, ...changed })) });
+const registered = (applicationType: "Web" | "Native", ...redirectUris: readonly string[]): Value =>
+  tag("Ok", record({ applicationType: some(tag(applicationType)), redirectUris: set(...redirectUris), authentication: tag("NoAuthentication") }));
+const failure = (name: string): Value => tag("Err", tag(name));
+const rejectedBy = (...rules: readonly string[]): Value => tag("Err", tag("RegistrationRejected", set(...rules.map((r) => tag(r)))));
+
+const check = (label: string, changed: Changed, expected: Value, status = 200): ClientDocumentStep => step(label, "documentRegistration", [client, responseOf(changed, status)], expected);
+const accepted = registered("Web", callback);
+
+const broken: readonly (readonly [string, Changed])[] = [
+  ["ClientIdMismatch", { clientId: some(withPort) }],
+  ["SharedSecretIncluded", { credentials: set(tag("ClientSecret"), tag("PrivateKey"), tag("Jwks"), tag("JwksUri")) }],
+  ["PrivateKeyIncluded", { credentials: set(tag("PrivateKey"), tag("Jwks"), tag("JwksUri")) }],
+  ["BothKeySourcesIncluded", { credentials: set(tag("Jwks"), tag("JwksUri")) }],
+  ["SharedSecretMethod", { authMethods: methods("client_secret_basic"), authMethod: some("private_key_jwt") }],
+  ["MethodNotListed", { authMethods: methods("tls_client_auth"), authMethod: some("private_key_jwt") }],
+  ["NoSupportedMethod", { authMethods: methods("private_key_jwt") }],
+  ["NoSupportedGrantType", { grantTypes: methods("refresh_token") }],
+  ["NoSupportedResponseType", { responseTypes: methods("token") }],
+];
+
+const laterBroken = (index: number): Changed => broken.slice(index).toReversed().reduce<Changed>((all, [, changed]) => ({ ...all, ...changed }), { redirectUris: set() });
+
+const documentSteps: readonly ClientDocumentStep[] = [
+  check("最小の文書を受け入れ、web の公開クライアントとして登録内容を返す", {}, accepted),
+  ...[0, 199, 201, 204, 301, 302, 304, 400, 404, 500, 503].map((status) => check(`状態コード ${status} の応答は、文書が正しくても受け入れない`, {}, failure("UnexpectedStatus"), status)),
+  step("読み取れなかった文書は、受け入れない", "documentRegistration", [client, record({ status: 200, document: none })], failure("UnreadableDocument")),
+  step("読み取れなかった文書でも、状態コードの失敗を先に返す", "documentRegistration", [client, record({ status: 404, document: none })], failure("UnexpectedStatus")),
+
+  check("client_id の無い文書は、受け入れない", { clientId: none }, failure("ClientIdMismatch")),
+  check("別の URL の client_id を持つ文書は、受け入れない", { clientId: some("https://attacker.example/client.json") }, failure("ClientIdMismatch")),
+  check("既定のポートを明示した client_id を持つ文書は、受け入れない", { clientId: some(withPort) }, failure("ClientIdMismatch")),
+  step("リクエストの client_id だけが既定のポートを明示するときも、受け入れない", "documentRegistration", [withPort, responseOf({})], failure("ClientIdMismatch")),
+  step("両方が既定のポートを明示すれば、受け入れる", "documentRegistration", [withPort, responseOf({ clientId: some(withPort) })], accepted),
+  check("パーセントエンコードだけが違う client_id を持つ文書は、受け入れない", { clientId: some("https://client.example/%63lient.json") }, failure("ClientIdMismatch")),
+
+  check("client_secret を含む文書は、受け入れない", { credentials: set(tag("ClientSecret")) }, failure("SharedSecretIncluded")),
+  check("client_secret_expires_at だけを含む文書も、受け入れない", { credentials: set(tag("ClientSecretExpiresAt")) }, failure("SharedSecretIncluded")),
+  check("秘密鍵を含む文書は、受け入れない", { credentials: set(tag("Jwks"), tag("PrivateKey")) }, failure("PrivateKeyIncluded")),
+  check("jwks と jwks_uri を併記した文書は、受け入れない", { credentials: set(tag("Jwks"), tag("JwksUri")) }, failure("BothKeySourcesIncluded")),
+  check("jwks だけを含む文書は、受け入れる", { credentials: set(tag("Jwks")) }, accepted),
+  check("jwks_uri だけを含む文書は、受け入れる", { credentials: set(tag("JwksUri")) }, accepted),
+
+  check("単数形の none だけを宣言した文書は、受け入れる", { authMethod: some("none") }, accepted),
+  check("単数形の private_key_jwt だけを宣言した文書は、受け入れない", { authMethod: some("private_key_jwt") }, failure("NoSupportedMethod")),
+  check("複数形の none だけを宣言した文書は、受け入れる", { authMethods: methods("none") }, accepted),
+  check("複数形の none と private_key_jwt を宣言した文書は、受け入れる", { authMethods: methods("none", "private_key_jwt") }, accepted),
+  check("複数形の private_key_jwt だけを宣言した文書は、受け入れない", { authMethods: methods("private_key_jwt") }, failure("NoSupportedMethod")),
+  check("複数形が空の文書は、none を宣言したものとせず、受け入れない", { authMethods: methods() }, failure("NoSupportedMethod")),
+  check("複数形に含まれる単数形の値は、none でなくても誤りとしない", { authMethods: methods("none", "private_key_jwt"), authMethod: some("private_key_jwt") }, accepted),
+  check("単数形の none が複数形に無ければ、受け入れない", { authMethods: methods("private_key_jwt"), authMethod: some("none") }, failure("MethodNotListed")),
+  check("単数形の private_key_jwt が複数形に無ければ、受け入れない", { authMethods: methods("none"), authMethod: some("private_key_jwt") }, failure("MethodNotListed")),
+  check("方式の名前は、大文字と小文字を区別する", { authMethods: methods("NONE") }, failure("NoSupportedMethod")),
+  ...["client_secret_basic", "client_secret_post", "client_secret_jwt"].flatMap((method) => [
+    check(`複数形の none と ${method} を宣言した文書は、受け入れない`, { authMethods: methods("none", method) }, failure("SharedSecretMethod")),
+    check(`単数形の ${method} を宣言した文書は、受け入れない`, { authMethod: some(method) }, failure("SharedSecretMethod")),
+    check(`単数形の ${method} が複数形に無い文書は、共有の秘密の失敗を返す`, { authMethods: methods("none"), authMethod: some(method) }, failure("SharedSecretMethod")),
+  ]),
+
+  check("対応する grant_type とほかの値を挙げた文書は、受け入れる", { grantTypes: methods("authorization_code", "refresh_token") }, accepted),
+  check("対応する grant_type を挙げない文書は、受け入れない", { grantTypes: methods("refresh_token") }, failure("NoSupportedGrantType")),
+  check("grant_types が空の文書は、省略とみなさず、受け入れない", { grantTypes: methods() }, failure("NoSupportedGrantType")),
+  check("対応する response_type とほかの値を挙げた文書は、受け入れる", { responseTypes: methods("code", "token") }, accepted),
+  check("対応する response_type を挙げない文書は、受け入れない", { responseTypes: methods("code id_token") }, failure("NoSupportedResponseType")),
+  check("response_types が空の文書は、省略とみなさず、受け入れない", { responseTypes: methods() }, failure("NoSupportedResponseType")),
+
+  check("redirect_uri の無い文書は、受け入れない", { redirectUris: set() }, rejectedBy("RedirectUrisPresent")),
+  check("application_type が無く、http のループバックだけを載せた文書は、ネイティブとして受け入れる", { redirectUris: set(loopback) }, registered("Native", loopback)),
+  check("application_type が無く、http の localhost を載せた文書も、ネイティブとして受け入れる", { redirectUris: set("http://localhost/callback") }, registered("Native", "http://localhost/callback")),
+  check("application_type が無く、https と http のループバックを載せた文書は、ネイティブとして受け入れる", { redirectUris: set(callback, loopback) }, registered("Native", callback, loopback)),
+  check("application_type が無く、https のループバックだけを載せた文書は、web として受け入れる", { redirectUris: set("https://127.0.0.1/callback") }, registered("Web", "https://127.0.0.1/callback")),
+  check("宣言した web は、http のループバックを載せても変えず、受け入れない", { applicationType: some(tag("Web")), redirectUris: set(loopback) }, rejectedBy("WebNoHttp")),
+  check("宣言したネイティブは、https だけを載せても変えない", { applicationType: some(tag("Native")) }, registered("Native", callback)),
+  check("application_type が無く、ループバックでない http を載せた文書は、受け入れない", { redirectUris: set("http://client.example/callback") }, rejectedBy("WebNoHttp")),
+  check("http のループバックがあっても、ループバックでない http を載せた文書は、受け入れない", { redirectUris: set(loopback, "http://client.example/callback") }, rejectedBy("NativeHttpLoopbackOnly")),
+  check("application_type が無く、独自スキームだけを載せた文書は、受け入れない", { redirectUris: set("com.example.app:/callback") }, rejectedBy("WebNoCustomScheme")),
+  check("ネイティブと宣言した文書は、ピリオドを含む独自スキームを載せられる", { applicationType: some(tag("Native")), redirectUris: set("com.example.app:/callback") }, registered("Native", "com.example.app:/callback")),
+  check("フラグメントと userinfo を含む redirect_uri は、反する規則をすべて理由に含める", { redirectUris: set("https://u@client.example/callback#a") }, rejectedBy("NoFragment", "NoUserinfo")),
+
+  ...broken.map(([name], index) => check(`後の段階の誤りが重なっても、先の失敗 ${name} を返す`, laterBroken(index), failure(name))),
+  check("後の段階の誤りが重なっても、状態コードの失敗を先に返す", laterBroken(0), failure("UnexpectedStatus"), 404),
+];
+
+export const clientDocumentScenario: readonly ClientDocumentStep[] = [
+  ...urlSteps,
+  step("読み取る文書の上限は、5120バイトとする", "documentReadLimit", [], 5120),
+  ...documentSteps,
+  step("状態コードが 200 の応答から、文書を取り出す", "readDocument", [responseOf({})], tag("Ok", record(document))),
+  step("状態コードが 404 の応答からは、文書を取り出さない", "readDocument", [responseOf({}, 404)], failure("UnexpectedStatus")),
+  step("部品がすべての条件を満たせば、認める", "clientIdentifierPartsAllowed", [record({ ...issuerParts, host: "client.example", path: "/client.json" })], true),
+  ...dotSegments.map((segment) => step(`パスの要素 ${segment} を見つける`, "hasDotSegment", [`/a/${segment}/b`], true)),
+  step("ドットだけでない要素は、見つけない", "hasDotSegment", ["/.a/b./..."], false),
+];
+
+const vectors: { readonly vectors: readonly { readonly input: string }[] } = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, "..", "vectors", "uri-interpretation.json"), "utf8"),
+);
+
+export const clientIdentifierVectors: readonly Case[] = vectors.vectors
+  .map((v) => v.input)
+  .filter((input) => input !== "")
+  .flatMap((input) => [{ fn: "parseClientIdentifier", args: [input] }, { fn: "isClientIdentifierUrl", args: [input] }]);

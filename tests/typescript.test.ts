@@ -19,6 +19,7 @@ import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eva
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident } from "../src/ir/name.ts";
+import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
@@ -76,7 +77,7 @@ const inputsOf = (name: string, count = samples): readonly (readonly Value[])[] 
   const { params } = fnOf(model, name);
   return Array.from({ length: count }, () => g.tuple(params.map((p) => p.ty)));
 };
-const scenario = scenarioOf(model);
+const scenario = [...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors];
 const inputs = new Map(functions.map((name) => [name, [...inputsOf(name), ...scenario.filter((s) => s.fn === name).map((s) => s.args)]]));
 const results = new Map(functions.map((name) => [name, (inputs.get(name) ?? []).map((args) => actual(runtime, generated, name, args))]));
 
@@ -104,6 +105,12 @@ describe("TypeScript の生成物", () => {
 
 describe("操作の応答", () => {
   it.each(responseScenarioOf(model))("$label", ({ fn, args, expected }) => {
+    expect(actual(runtime, generated, fn, args)).toBe(expected);
+  });
+});
+
+describe("client_id の URL の判定と、文書の検証", () => {
+  it.each(clientDocumentScenario)("$label", ({ fn, args, expected }) => {
     expect(actual(runtime, generated, fn, args)).toBe(expected);
   });
 });

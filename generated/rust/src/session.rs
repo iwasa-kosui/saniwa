@@ -1165,6 +1165,63 @@ pub struct RegistrationFindings {
     pub unevaluated: Set<RegistrationRule>,
 }
 
+/// session/uri-parts/path-segment: パスを区切った要素は ASCII の文字列である
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PathSegment(String);
+
+impl PathSegment {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_string("PathSegment", text.into(), Charset::Ascii, None, None).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocumentCredential {
+    ClientSecret,
+    ClientSecretExpiresAt,
+    PrivateKey,
+    Jwks,
+    JwksUri,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClientDocument {
+    pub client_id: Option<ClientId>,
+    pub redirect_uris: Set<RedirectUri>,
+    pub application_type: Option<ApplicationType>,
+    pub auth_methods: Option<Set<MetadataValue>>,
+    pub auth_method: Option<MetadataValue>,
+    pub grant_types: Option<Set<GrantTypeParam>>,
+    pub response_types: Option<Set<ResponseTypeParam>>,
+    pub credentials: Set<DocumentCredential>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DocumentResponse {
+    pub status: Int,
+    pub document: Option<ClientDocument>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocumentFailure {
+    UnexpectedStatus,
+    UnreadableDocument,
+    ClientIdMismatch,
+    SharedSecretIncluded,
+    PrivateKeyIncluded,
+    BothKeySourcesIncluded,
+    SharedSecretMethod,
+    MethodNotListed,
+    NoSupportedMethod,
+    NoSupportedGrantType,
+    NoSupportedResponseType,
+    RegistrationRejected(Set<RegistrationRule>),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SessionState {
     pub accounts: Set<AccountId>,
@@ -1631,6 +1688,20 @@ pub static ISS_IN_RESPONSE_SUPPORTED: LazyLock<bool> = LazyLock::new(|| true);
 #[doc(alias = "requestObjectSupported")]
 pub static REQUEST_OBJECT_SUPPORTED: LazyLock<bool> = LazyLock::new(|| false);
 
+/// session/client-document/maximum-bytes: クライアントのメタデータ文書として読み取る上限を5120バイトとする
+#[doc(alias = "maxDocumentBytes")]
+pub static MAX_DOCUMENT_BYTES: LazyLock<Int> = LazyLock::new(|| Int::new(5_120));
+
+/// session/client-document/shared-secret-methods: 共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする
+#[doc(alias = "sharedSecretMethods")]
+pub static SHARED_SECRET_METHODS: LazyLock<Set<MetadataValue>> = LazyLock::new(|| {
+    Set::from([
+        literal(MetadataValue::parse("client_secret_basic")),
+        literal(MetadataValue::parse("client_secret_post")),
+        literal(MetadataValue::parse("client_secret_jwt")),
+    ])
+});
+
 /// 配備ごとに実装を渡す外部関数
 pub trait Externs {
     /// 文字列を ASCII のバイト列に変換する (std.ascii)
@@ -1670,6 +1741,10 @@ pub trait Externs {
     /// client_secret のダイジェストを計算する (std.digest)
     #[doc(alias = "digestClientSecret")]
     fn digest_client_secret(&self, text: &ClientSecret) -> SecretDigest;
+
+    /// client_id を URL として部品に分ける。契約は redirect_uri の解釈と同じである (std.uri.parse)
+    #[doc(alias = "interpretClientIdentifier")]
+    fn interpret_client_identifier(&self, client: &ClientId) -> Result<UriParts, UriError>;
 }
 
 /// 配備ごとに値を渡す設定
@@ -4243,6 +4318,327 @@ impl<E: Externs> Rules<E> {
                     true
                 }
             }
+        }
+    }
+
+    /// client_id を URL として部品に分ける。解釈できなければ失敗を返す
+    #[doc(alias = "parseClientIdentifier")]
+    pub fn parse_client_identifier(&self, client: &ClientId) -> Result<UriParts, UriError> {
+        // session/client-identifier/interpretation: URL として解釈できない client_id は、失敗として返す
+        match self.externs.interpret_client_identifier(client) {
+            Ok(parts) => Ok(parts),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする
+    #[doc(alias = "hasDotSegment")]
+    pub fn has_dot_segment(&self, path: &UriPath) -> bool {
+        split(path.as_str(), "/", PathSegment).iter().fold(false, |found, segment| {
+            found
+                // session/client-identifier/dot-segment: パスの要素が . か .. を表す。ドットは %2e か %2E でもよい
+                || Set::from([
+                    literal(PathSegment::parse(".")),
+                    literal(PathSegment::parse("%2e")),
+                    literal(PathSegment::parse("%2E")),
+                    literal(PathSegment::parse("..")),
+                    literal(PathSegment::parse(".%2e")),
+                    literal(PathSegment::parse(".%2E")),
+                    literal(PathSegment::parse("%2e.")),
+                    literal(PathSegment::parse("%2e%2e")),
+                    literal(PathSegment::parse("%2e%2E")),
+                    literal(PathSegment::parse("%2E.")),
+                    literal(PathSegment::parse("%2E%2e")),
+                    literal(PathSegment::parse("%2E%2E")),
+                ])
+                    .contains(segment)
+        })
+    }
+
+    /// client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい
+    #[doc(alias = "differsFromIssuer")]
+    pub fn differs_from_issuer(&self, parts: &UriParts) -> bool {
+        // session/client-identifier/not-issuer: client_id は、自分の発行者の識別子と異なる
+        match self.parse_server_uri(&self.config.issuer) {
+            Ok(issuer_parts) => *parts != issuer_parts,
+            Err(_) => false,
+        }
+    }
+
+    /// client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する
+    #[doc(alias = "clientIdentifierPartsAllowed")]
+    pub fn client_identifier_parts_allowed(&self, parts: &UriParts) -> bool {
+        // session/client-identifier/https: client_id の URL は https である
+        parts.scheme.as_str() == "https"
+            // session/client-identifier/no-userinfo: client_id の URL は userinfo を含まない
+            && parts.userinfo.is_none()
+            // session/client-identifier/path: client_id の URL は、空でも / でもないパスを持つ
+            && !Set::from([literal(UriPath::parse("")), literal(UriPath::parse("/"))]).contains(&parts.path)
+            && !self.has_dot_segment(&parts.path)
+            // session/client-identifier/no-query: client_id の URL はクエリを含まない
+            && parts.query.is_none()
+            // session/client-identifier/no-fragment: client_id の URL はフラグメントを含まない
+            && parts.fragment.is_none()
+            && self.differs_from_issuer(parts)
+    }
+
+    /// client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない
+    #[doc(alias = "isClientIdentifierUrl")]
+    pub fn is_client_identifier_url(&self, client: &ClientId) -> bool {
+        match self.parse_client_identifier(client) {
+            Ok(parts) => {
+                // session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+                self.client_identifier_parts_allowed(&parts)
+            }
+            Err(_) => {
+                // session/client-identifier/uninterpretable: URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
+                false
+            }
+        }
+    }
+
+    /// クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す
+    #[doc(alias = "documentReadLimit")]
+    pub fn document_read_limit(&self) -> Int {
+        *MAX_DOCUMENT_BYTES
+    }
+
+    /// 取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す
+    #[doc(alias = "readDocument")]
+    pub fn read_document(&self, response: &DocumentResponse) -> Result<ClientDocument, DocumentFailure> {
+        // session/client-document/status: 文書の応答の状態コードは 200 である
+        if response.status == Int::new(200) {
+            match &response.document {
+                Some(document) => Ok(document.clone()),
+                None => {
+                    // session/client-document/readable: 外側の層が読み取れなかった文書は、受け入れない
+                    Err(DocumentFailure::UnreadableDocument)
+                }
+            }
+        } else {
+            Err(DocumentFailure::UnexpectedStatus)
+        }
+    }
+
+    /// 文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す
+    #[doc(alias = "documentIdentityFailure")]
+    pub fn document_identity_failure(&self, client: &ClientId, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/client-id: 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する
+        if document.client_id == Some(client.clone()) { None } else { Some(DocumentFailure::ClientIdMismatch) }
+    }
+
+    /// 文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す
+    #[doc(alias = "documentCredentialFailure")]
+    pub fn document_credential_failure(&self, credentials: &Set<DocumentCredential>) -> Option<DocumentFailure> {
+        // session/client-document/no-client-secret: 文書に client_secret か client_secret_expires_at があれば、受け入れない
+        if credentials.contains(&DocumentCredential::ClientSecret)
+            || credentials.contains(&DocumentCredential::ClientSecretExpiresAt)
+        {
+            return Some(DocumentFailure::SharedSecretIncluded);
+        }
+        // session/client-document/no-private-key: 文書に秘密鍵があれば、受け入れない
+        if credentials.contains(&DocumentCredential::PrivateKey) {
+            return Some(DocumentFailure::PrivateKeyIncluded);
+        }
+        // session/client-document/one-key-source: 文書に jwks と jwks_uri がどちらもあれば、受け入れない
+        if credentials.contains(&DocumentCredential::Jwks) && credentials.contains(&DocumentCredential::JwksUri) {
+            Some(DocumentFailure::BothKeySourcesIncluded)
+        } else {
+            None
+        }
+    }
+
+    /// 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
+    #[doc(alias = "singleAuthMethod")]
+    pub fn single_auth_method(&self, document: &ClientDocument) -> Set<MetadataValue> {
+        match &document.auth_method {
+            Some(method) => {
+                // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
+                Set::from([method.clone()])
+            }
+            None => Set::new(),
+        }
+    }
+
+    /// 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
+    #[doc(alias = "declaredAuthMethods")]
+    pub fn declared_auth_methods(&self, document: &ClientDocument) -> Set<MetadataValue> {
+        match &document.auth_methods {
+            Some(methods) => {
+                // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
+                methods.clone()
+            }
+            None => {
+                // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
+                if document.auth_method.is_none() {
+                    Set::from([literal(MetadataValue::parse("none"))])
+                } else {
+                    self.single_auth_method(document)
+                }
+            }
+        }
+    }
+
+    /// 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
+    #[doc(alias = "singleAuthMethodListed")]
+    pub fn single_auth_method_listed(&self, document: &ClientDocument) -> bool {
+        // session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
+        match &document.auth_methods {
+            Some(methods) => self.single_auth_method(document).iter().all(|method| methods.contains(method)),
+            None => true,
+        }
+    }
+
+    /// 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
+    #[doc(alias = "documentAuthenticationFailure")]
+    pub fn document_authentication_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/no-shared-secret-method: 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない
+        if SHARED_SECRET_METHODS.iter().any(|method| {
+            self.declared_auth_methods(document).union(&self.single_auth_method(document)).contains(method)
+        }) {
+            return Some(DocumentFailure::SharedSecretMethod);
+        }
+        if self.single_auth_method_listed(document) {
+            // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+            if self.declared_auth_methods(document).contains(&literal(MetadataValue::parse("none"))) {
+                None
+            } else {
+                Some(DocumentFailure::NoSupportedMethod)
+            }
+        } else {
+            Some(DocumentFailure::MethodNotListed)
+        }
+    }
+
+    /// 文書の grant_types を返す。項目が無ければ authorization_code だけとする
+    #[doc(alias = "declaredGrantTypes")]
+    pub fn declared_grant_types(&self, document: &ClientDocument) -> Set<GrantTypeParam> {
+        match &document.grant_types {
+            Some(declared) => declared.clone(),
+            None => {
+                // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
+                Set::from([literal(GrantTypeParam::parse("authorization_code"))])
+            }
+        }
+    }
+
+    /// 文書の response_types を返す。項目が無ければ code だけとする
+    #[doc(alias = "declaredResponseTypes")]
+    pub fn declared_response_types(&self, document: &ClientDocument) -> Set<ResponseTypeParam> {
+        match &document.response_types {
+            Some(declared) => declared.clone(),
+            None => {
+                // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
+                Set::from([literal(ResponseTypeParam::parse("code"))])
+            }
+        }
+    }
+
+    /// 文書の grant_types に、OP が対応する値があるか判定する
+    #[doc(alias = "supportsDeclaredGrantType")]
+    pub fn supports_declared_grant_type(&self, document: &ClientDocument) -> bool {
+        // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
+        self.declared_grant_types(document).iter().any(|grant_type| SUPPORTED_GRANT_TYPES.contains(grant_type))
+    }
+
+    /// 文書の response_types に、OP が対応する値があるか判定する
+    #[doc(alias = "supportsDeclaredResponseType")]
+    pub fn supports_declared_response_type(&self, document: &ClientDocument) -> bool {
+        // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
+        self.declared_response_types(document)
+            .iter()
+            .any(|response_type| SUPPORTED_RESPONSE_TYPES.contains(response_type))
+    }
+
+    /// 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
+    #[doc(alias = "documentFlowFailure")]
+    pub fn document_flow_failure(&self, document: &ClientDocument) -> Option<DocumentFailure> {
+        if self.supports_declared_grant_type(document) {
+            if self.supports_declared_response_type(document) {
+                None
+            } else {
+                Some(DocumentFailure::NoSupportedResponseType)
+            }
+        } else {
+            Some(DocumentFailure::NoSupportedGrantType)
+        }
+    }
+
+    /// 文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す
+    #[doc(alias = "documentFailureOf")]
+    pub fn document_failure_of(&self, client: &ClientId, document: &ClientDocument) -> Option<DocumentFailure> {
+        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+        match self.document_identity_failure(client, document) {
+            Some(identity) => Some(identity),
+            None => {
+                // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                match self.document_credential_failure(&document.credentials) {
+                    Some(credential) => Some(credential),
+                    None => {
+                        // session/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗を返す
+                        match self.document_authentication_failure(document) {
+                            Some(authentication) => Some(authentication),
+                            None => self.document_flow_failure(document),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める
+    #[doc(alias = "documentApplicationType")]
+    pub fn document_application_type(&self, document: &ClientDocument) -> ApplicationType {
+        match document.application_type {
+            Some(declared) => declared,
+            None => {
+                // session/client-document/application-type: 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+                if document.redirect_uris.iter().any(|uri| self.is_http_loopback_uri(uri)) {
+                    ApplicationType::Native
+                } else {
+                    ApplicationType::Web
+                }
+            }
+        }
+    }
+
+    /// 文書から、公開クライアントの登録内容を作る
+    #[doc(alias = "registrationOfDocument")]
+    pub fn registration_of_document(&self, document: &ClientDocument) -> ClientRegistration {
+        ClientRegistration {
+            application_type: Some(self.document_application_type(document)),
+            redirect_uris: document.redirect_uris.clone(),
+            authentication: ClientAuthentication::NoAuthentication,
+        }
+    }
+
+    /// 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
+    #[doc(alias = "acceptedRegistration")]
+    pub fn accepted_registration(
+        &self,
+        registration: &ClientRegistration,
+    ) -> Result<ClientRegistration, DocumentFailure> {
+        // session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
+        if self.registration_findings(registration).violations.size() == Int::new(0) {
+            Ok(registration.clone())
+        } else {
+            Err(DocumentFailure::RegistrationRejected(self.registration_findings(registration).violations))
+        }
+    }
+
+    /// 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
+    #[doc(alias = "documentRegistration")]
+    pub fn document_registration(
+        &self,
+        client: &ClientId,
+        response: &DocumentResponse,
+    ) -> Result<ClientRegistration, DocumentFailure> {
+        match self.read_document(response) {
+            Ok(document) => match self.document_failure_of(client, &document) {
+                Some(failure) => Err(failure),
+                None => self.accepted_registration(&self.registration_of_document(&document)),
+            },
+            Err(unusable) => Err(unusable),
         }
     }
 

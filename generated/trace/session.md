@@ -1,11 +1,890 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:795a16cbb50e8e5879eb6ef6693c845dc8dd34d031bfb25221b01dbea3a1361b
-- 要求 232 件、設計判断 112 件、制約 314 件、不変条件 55 件、変異 120 件
+- ハッシュ: sha256:5a77591a18b43c8918013bd94905c1592a98416f3b055aac157127bf9e9f7516
+- 要求 293 件、設計判断 121 件、制約 349 件、不変条件 55 件、変異 120 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
+
+### OAuth Client ID Metadata Document
+
+- 識別子: oauth-cimd
+- 版: draft-ietf-oauth-client-id-metadata-document-03 (2026-11-02)
+- URL: https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-03.txt
+- 強さの語の解釈の宣言: 節 2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-2
+  - 引用: BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here. (原文を取得して照合した)
+
+#### oauth-cimd/authorization-response/iss: 認可応答に iss を含める
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: 認可応答を返すとき
+- 節: 7 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-7
+- 引用: The authorization response MUST include the iss parameter, as defined in [RFC9207]. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 後の変更で扱う。認可応答は、既存の redirectOf が必ず iss を含める。文書で登録したクライアントへの応答は、認可の操作につなぐ変更で加える。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/cache/http-headers: HTTP のキャッシュのヘッダーに従う
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: クライアントのメタデータをキャッシュするとき
+- 節: 6.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
+- 引用: The authorization server SHOULD respect HTTP cache headers [RFC9111] when caching client metadata. (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体だが、HTTP のヘッダーの読み取りは外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/cache/maximum: キャッシュの期間に上限を設ける
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: クライアントのメタデータをキャッシュするとき
+- 節: 6.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
+- 引用: The authorization server SHOULD enforce a maximum effective cache duration regardless of the cache directives in the response (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、上限を設ける。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/cache/minimum: 指示が無ければ、キャッシュの期間に下限を設ける
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: 応答にキャッシュの期間の指示が無いとき
+- 節: 6.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
+- 引用: The authorization server SHOULD also enforce a minimum effective cache duration when none is otherwise indicated. (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、下限を設ける。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/cache/no-errors: エラーの応答をキャッシュしない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: クライアントのメタデータをキャッシュするとき
+- 節: 6.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
+- 引用: The authorization server MUST NOT cache error responses. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/cache/no-invalid-documents: 不正な文書をキャッシュしない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: クライアントのメタデータをキャッシュするとき
+- 節: 6.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
+- 引用: The authorization server also MUST NOT cache documents which are invalid or malformed. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/cache/rate-limit: 繰り返しの取得を避けるため、回数を制限してよい
+
+- 強さ: MAY (任意)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 6.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
+- 引用: The authorization server MAY implement rate limiting or other measures to avoid repeatedly fetching (原文を取得して照合した)
+- 適用しない。理由: MAY で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/abort-unsupported: 対応する方式が1つも無ければ、認可リクエストとトークンリクエストを invalid_client で中止する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 文書が宣言した認証の方式に、認可サーバーが1つも対応していないとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: the authorization server MUST abort the authorization request and token requests with invalid_client. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/none-selectable 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない [条件、関数 documentAuthenticationFailure]。要求の一部だけを適用する。理由: 文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/ignore-unsupported: 対応しない方式が残っていても誤りとしない
+
+- 強さ: SHOULD NOT (推奨)
+- 主体: OP
+- 条件: 文書の token_endpoint_auth_methods_supported に、対応する方式としない方式があるとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: that it supports, and SHOULD NOT consider it an error that it does not support the remaining values (原文を取得して照合した)
+- 適用する制約:
+  - session/client-document/none-selectable 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない [条件、関数 documentAuthenticationFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/method-listed: token_endpoint_auth_method の値を、token_endpoint_auth_methods_supported に含める
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: 文書に2つの項目がどちらもあるとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: then the value in token_endpoint_auth_method MUST be included within token_endpoint_auth_methods_supported (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/auth-method-listed 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる [条件、関数 singleAuthMethodListed]。要求どおりに適用する
+  - session/client-document/single-auth-method token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う [分岐の腕、関数 singleAuthMethod]。要求の一部だけを適用する。理由: token_endpoint_auth_method の値を取り出すことだけを扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/no-registration-default: token_endpoint_auth_method に RFC 7591 の既定値を使わない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: 文書に token_endpoint_auth_method が無いとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: Authorization servers MUST NOT apply the default value of token_endpoint_auth_method defined in Section 2 of [RFC7591], (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/auth-method-absent 認証の方式を示す項目がどちらも無ければ、none だけを候補とする [条件、関数 declaredAuthMethods]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/none-assumed: 認証の方式を示す項目がどちらも無ければ、none とみなす
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 文書に token_endpoint_auth_method も token_endpoint_auth_methods_supported も無いとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: the authorization server MUST assume the token endpoint authentication method of none. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/auth-method-absent 認証の方式を示す項目がどちらも無ければ、none だけを候補とする [条件、関数 declaredAuthMethods]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/recognize-list: token_endpoint_auth_methods_supported の有無を認識する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 文書を読み取るとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: Authorization servers MUST recognise the presence of the token_endpoint_auth_methods_supported property, even if they do not (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/auth-methods-listed token_endpoint_auth_methods_supported があれば、その値を候補とする [分岐の腕、関数 declaredAuthMethods]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/reject-credentials: none のクライアントが認証情報を送ったら invalid_client で拒否する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 認証の方式が none と決まったクライアントが、トークンリクエストに認証情報を付けたとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: the authorization server MUST reject the request with invalid_client. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 後の変更で扱う。文書で登録したクライアントのトークンリクエストの認証は、認可の操作につなぐ変更で加える。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/client-auth/select-supported: クライアントが挙げた方式から、対応する方式を選ぶ
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: 文書に token_endpoint_auth_methods_supported があるとき
+- 節: 5 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+- 引用: An authorization server SHOULD select one of the values in token_endpoint_auth_methods_supported that it supports (原文を取得して照合した)
+- 適用する制約:
+  - session/client-document/none-selectable 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない [条件、関数 documentAuthenticationFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery-error/abort: 文書の取得に失敗したら認可リクエストを中止する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: 文書の取得を試みて失敗したとき
+- 節: 6.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1
+- 引用: SHOULD abort the authorization request (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体である。後の変更で扱う。認可リクエストの中止は、認可の操作につなぐ変更で加える。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery-error/inform-user: 文書を取得できないか不正なら、利用者にエラーを知らせる
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得できないか、文書が不正なとき
+- 節: 6.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1
+- 引用: and SHOULD inform the user of the error. (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体だが、利用者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery-error/keep-cached: 一時的な失敗では、キャッシュした正しいメタデータを捨てない
+
+- 強さ: SHOULD NOT (推奨)
+- 主体: OP
+- 条件: 文書の取得が一時的に失敗したとき
+- 節: 6.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1
+- 引用: An authorization server SHOULD NOT discard previously cached valid client metadata on transient failures. (原文を取得して照合した)
+- 適用しない。理由: SHOULD NOT で OP が主体だが、キャッシュの保存は外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery-error/no-redirect: 文書を取得できないか不正なら、クライアントへリダイレクトしない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得できないか、文書が不正なとき
+- 節: 6.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1
+- 引用: MUST NOT redirect the user agent to the client (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 後の変更で扱う。documentRegistration は失敗の理由だけを返す。リダイレクトしない応答は、認可の操作につなぐ変更で加える。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery-error/token-endpoint: トークンエンドポイントでは invalid_client を返す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得できないか、文書が不正なとき
+- 節: 6.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1
+- 引用: At the token endpoint or pushed authorization request endpoint, the authorization server MUST return an invalid_client error, (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 後の変更で扱う。認可コードの交換では文書を取得しない設計とする。文書で登録したクライアントの交換の応答は、認可の操作につなぐ変更で決める。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery/accept-header: 文書の取得で application/json の Accept ヘッダーを送る
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+- 引用: The Authorization Server SHOULD send an Accept header of application/json as described in Section 12.5.1 of [RFC9110] (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery/empty-intersection: grant_types か response_types の共通部分が空なら拒否する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 文書の grant_types か response_types に、対応する値が無いとき
+- 節: 6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+- 引用: If the intersection of either of these two properties is empty, the Authorization Server MUST reject the request with (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/grant-types 文書の grant_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredGrantType]。要求の一部だけを適用する。理由: grant_types だけを扱う。文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。
+  - session/client-document/response-types 文書の response_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredResponseType]。要求の一部だけを適用する。理由: response_types だけを扱う。文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery/fetch: Client Identifier URL から文書を自動で取得する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+- 引用: Authorization servers SHOULD automatically fetch the Client ID Metadata Document at the Client Identifier URL to retrieve (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery/intersection: grant_types と response_types を、対応する値との共通部分に絞る
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 文書を読み取るとき
+- 節: 6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+- 引用: The Authorization Server MUST filter the grant_types and response_types array-valued fields and find the intersection (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/grant-types 文書の grant_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredGrantType]。要求の一部だけを適用する。理由: grant_types の共通部分が空かどうかだけを扱う。
+  - session/client-document/response-types 文書の response_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredResponseType]。要求の一部だけを適用する。理由: response_types の共通部分が空かどうかだけを扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery/no-redirect-following: 文書の取得で HTTP のリダイレクトを自動で追従しない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+- 引用: The authorization server MUST NOT automatically follow HTTP redirects when fetching the Client ID Metadata Document. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 規則は、3xx を含む 200 以外の状態コードを拒否する。外側の層は、リダイレクトを追従せず、受け取った状態コードを規則に渡す。 この処理は外側の層の要求であり、規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery/other-status: 200 以外の状態コードをエラーの応答として扱う
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+- 引用: The authorization server MUST treat all other HTTP status codes as an error response, as described in Section 6.1. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/status 文書の応答の状態コードは 200 である [条件、関数 readDocument]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/discovery/refetch: 文書を定期的に取得し直す
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: クライアントのメタデータをキャッシュするとき
+- 節: 6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+- 引用: Authorization servers SHOULD periodically re-fetch the Client ID Metadata Document as the contents may change over time. (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/display/hostname: 認可の画面に client_id のホスト名を表示する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: 認可の画面を表示するとき
+- 節: 10.6 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.6
+- 引用: The authorization server SHOULD display the hostname of the client_id on the authorization interface, (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体である。後の変更で扱う。画面に渡すホスト名は、認可の操作につなぐ変更で応答に加える。表示は外側の層の要求である。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/document-size/limit: 読み取って処理するデータの量を制限する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 10.11 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11
+- 引用: Instead, authorization servers SHOULD limit the amount of data they read and process when fetching a Client ID Metadata Document (原文を取得して照合した)
+- 適用する制約:
+  - session/client-document/maximum-bytes クライアントのメタデータ文書として読み取る上限を5120バイトとする [定数、定数 maxDocumentBytes]。要求の一部だけを適用する。理由: 上限の値だけを決める。読み取りを打ち切る処理は、外側の層の要求である。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/document-size/recommended: 読み取る大きさの上限として5キロバイトを勧める
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 10.11 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11
+- 引用: The recommended maximum size to read is 5 kilobytes (原文を取得して照合した)
+- 適用する制約:
+  - session/client-document/maximum-bytes クライアントのメタデータ文書として読み取る上限を5120バイトとする [定数、定数 maxDocumentBytes]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/document/client-id: 文書の client_id を Client Identifier URL と一致させる
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を公開するとき
+- 節: 4 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4
+- 引用: MUST contain a client_id property whose value MUST match the Client Identifier URL (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/client-id 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する [条件、関数 documentIdentityFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/document/fetched-url: 文書の client_id を、文書の取得に使った URL と一致させる
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 4 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4
+- 引用: which MUST also match the URL that the authorization server used to fetch the document; (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 規則は、文書の client_id をリクエストの client_id と比べる。外側の層は、client_id の文字列を変えずに取得先の URL とする。 この処理は外側の層の要求であり、規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/document/status-ok: 文書を HTTP 200 で返す
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を公開するとき
+- 節: 4 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4
+- 引用: The Client ID Metadata Document MUST be served with a 200 OK HTTP status code. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/status 文書の応答の状態コードは 200 である [条件、関数 readDocument]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/prior-decision/scope: 保存した認可の判断を、Client Identifier URL と resource の組ごとに分ける
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: 以前の認可の判断を保存するか、再利用するとき
+- 節: 10.12 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.12
+- 引用: Any mechanism an authorization server uses to persist or reuse a prior authorization decision for a client MUST be scoped (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 後の変更で扱う。同意は、既存の規則がクライアントごとに記録する。文書で登録したクライアントの同意は、認可の操作につなぐ変更で加える。resource パラメーターには対応していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/privacy/no-user-information: 文書の取得で、Cookie、利用者の情報、不要なヘッダーを送らない
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: クライアントのメタデータ文書を取得するとき
+- 節: 11.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-11.1
+- 引用: Authorization servers SHOULD avoid sending cookies, user-specific information, or unnecessary request headers when (原文を取得して照合した)
+- 適用しない。理由: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/redirect/exact-match: 認可リクエストの redirect_uri を、登録した値と文字列として比べる
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 認可リクエストを受け取ったとき
+- 節: 4.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.2
+- 引用: and MUST ensure that the redirect URL in an authorization request is an exact match (using simple string comparison) of a registered redirect URL. (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 後の変更で扱う。文書から作った登録内容を、認可リクエストの redirect_uri と照合する処理は、認可の操作につなぐ変更で加える。照合には、既存の redirectUriMatches を使う。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/redirect/loopback-exception: ループバックの redirect_uri では、ポートの違いを許す
+
+- 強さ: 語なし (記述)
+- 主体: 明示なし
+- 条件: redirect_uri がループバックのインターフェースを指すとき
+- 節: 4.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.2
+- 引用: An exception is made for redirect URIs on the loopback network interface, which allow for randomly assigned ports. (原文を取得して照合した)
+- 適用しない。理由: ポートの違いを許す例外である。後の変更で扱う。認可リクエストの redirect_uri との照合は、認可の操作につなぐ変更で加え、既存の redirectUriMatches の例外を使う。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/redirect/registration-required: 認可サーバーは redirect_uri の登録を求める
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: redirect_uri を使うグラントのとき
+- 節: 4.2 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.2
+- 引用: According to [RFC9700], the authorization server MUST require registration of redirect URLs (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/registration 文書から作った登録内容は、登録時の規則に適合する [条件、関数 acceptedRegistration]。要求の一部だけを適用する。理由: 文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストで登録を求めることは、認可の操作につなぐ変更で扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/restrictions/auth-methods: 認証の方式を示す2つの項目に、禁じられた方式を含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を公開するとき
+- 強さが掛かる項目: oauth-cimd/restrictions/shared-secret-methods。この要求自体の検査は、各項目で行う
+- 節: 4.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
+- 引用: the token_endpoint_auth_method and token_endpoint_auth_methods_supported properties MUST NOT include (原文を取得して照合した)
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/restrictions/no-client-secret: 文書に client_secret と client_secret_expires_at を含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を公開するとき
+- 節: 4.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
+- 引用: the client_secret and client_secret_expires_at properties MUST NOT be used (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/no-client-secret 文書に client_secret か client_secret_expires_at があれば、受け入れない [条件、関数 documentCredentialFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/restrictions/no-private-key: 文書に秘密鍵を含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を公開するとき
+- 節: 4.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
+- 引用: private key material MUST NOT be included in the Client ID Metadata Document; (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/no-private-key 文書に秘密鍵があれば、受け入れない [条件、関数 documentCredentialFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/restrictions/one-key-source: jwks_uri と jwks を併記しない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を公開するとき
+- 節: 4.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
+- 引用: The "jwks_uri" and "jwks" parameters MUST NOT both be present in the same request or response, as described in [RFC7591] (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/one-key-source 文書に jwks と jwks_uri がどちらもあれば、受け入れない [条件、関数 documentCredentialFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/restrictions/shared-secret-methods: 共有の秘密を使うすべての方式を禁じる
+
+- 強さ: 語なし (必須)
+- 主体: 明示なし
+- 条件: クライアントのメタデータ文書を公開するとき
+- 強さが掛かる元の文 (saniwa の読み): oauth-cimd/restrictions/auth-methods。元の文の語: MUST NOT。この項目自体の語: 語なし
+  - 元の文の引用: the token_endpoint_auth_method and token_endpoint_auth_methods_supported properties MUST NOT include
+- 節: 4.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
+- 引用: or any other method based around a shared symmetric secret (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/no-shared-secret-method 文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない [条件、関数 documentAuthenticationFailure]。要求の一部だけを適用する。理由: 草案が名前を挙げた3つの方式だけを扱う。
+  - session/client-document/shared-secret-methods 共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする [定数、定数 sharedSecretMethods]。要求の一部だけを適用する。理由: 草案が名前を挙げた3つの方式だけを扱う。ほかの方式が共有の秘密を使うかを、saniwa は名前から判定できない。
+  - session/client-document/single-auth-method token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う [分岐の腕、関数 singleAuthMethod]。要求の一部だけを適用する。理由: token_endpoint_auth_method の値を、調べる対象に含めることだけを扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/server-metadata/support: 対応していることを認可サーバーのメタデータで示す
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 認可サーバーのメタデータを公開するとき
+- 節: 8 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-8
+- 引用: Authorization servers that publish Authorization Server Metadata [RFC8414] MUST include the following property to signal (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 後の変更で扱う。文書による登録を認可の操作で使えないため、対応していると示さない。メタデータの項目は、認可の操作につなぐ変更で加える。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/ssrf/no-loopback-in-production: ループバックからの取得を許す例外を、本番の配備で使わない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: 本番に配備するとき
+- 節: 10.7 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
+- 引用: Authorization servers MUST NOT apply this exception in production deployments, since doing so would allow (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 外側の層は、ループバックからの取得を許す開発用の例外を、本番の配備で使わない。 この処理は外側の層の要求であり、規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/ssrf/special-use-addresses: 特別用途の IP アドレスに解決する URL から取得しない
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: 文書の URL か、文書に含まれる URL が、特別用途の IP アドレスに解決するとき
+- 節: 10.7 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
+- 引用: Authorization servers MUST NOT fetch a Client ID Metadata Document URL or any URLs contained within (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 外側の層は、名前を解決した後に実際に接続する IP アドレスを調べ、特別用途のアドレスには接続しない。 この処理は外側の層の要求であり、規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/client-normalizes: クライアントは自分の Client Identifier URL を正規化する
+
+- 強さ: SHOULD (推奨)
+- 主体: RP
+- 条件: クライアントが Client Identifier URL を決めるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: The client SHOULD normalize its Client Identifier URL as described in Sections 6.2.2 and 6.2.3 of [RFC3986], (原文を取得して照合した)
+- 適用しない。理由: SHOULD で RP が主体である。OP は、client_id を正規化せずに文字列として比べる。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/confusion: ほかの主体の識別子と等しい Client Identifier URL を拒否する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 10.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.1
+- 引用: To prevent token confusion attacks, an authorization server SHOULD reject a Client Identifier URL that is equal, using simple (原文を取得して照合した)
+- 適用する制約:
+  - session/client-identifier/not-issuer client_id は、自分の発行者の識別子と異なる [条件、関数 differsFromIssuer]。要求の一部だけを適用する。理由: 自分の発行者の識別子との比較だけを扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/confusion-targets: 比べる相手は、自分の発行者の識別子と、信頼する主体の識別子とする
+
+- 強さ: 語なし (記述)
+- 主体: OP
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 10.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.1
+- 引用: to its own issuer identifier, or to the identifier of any authorization server (原文を取得して照合した)
+- 適用する制約:
+  - session/client-identifier/not-issuer client_id は、自分の発行者の識別子と異なる [条件、関数 differsFromIssuer]。要求の一部だけを適用する。理由: 自分の発行者の識別子だけを扱う。saniwa は、信頼するほかの認可サーバーとリソースサーバーの識別子を知らない。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/https-scheme: Client Identifier URL のスキームを https とする
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: MUST use the https URL scheme (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-identifier/https client_id の URL は https である [条件、関数 clientIdentifierPartsAllowed]。要求どおりに適用する
+  - session/client-identifier/interpretation URL として解釈できない client_id は、失敗として返す [match 全体、関数 parseClientIdentifier]。要求より厳しくする。理由: https の URL でも、大文字を含むホスト、パーセントエンコードを含むホスト、末尾がドットのホストは、失敗とする。
+  - session/client-identifier/uninterpretable URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない [分岐の腕、関数 isClientIdentifierUrl]。要求の一部だけを適用する。理由: URL として解釈できない client_id を拒否することだけを扱う。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/no-dot-segments: Client Identifier URL のパスに . と .. の要素を含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: MUST NOT contain single-dot or double-dot path components (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-identifier/dot-segment パスの要素が . か .. を表す。ドットは %2e か %2E でもよい [条件、関数 hasDotSegment]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/no-fragment: Client Identifier URL にフラグメントを含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: MUST NOT contain a fragment component (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-identifier/no-fragment client_id の URL はフラグメントを含まない [条件、関数 clientIdentifierPartsAllowed]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/no-normalization: 認可サーバーは Client Identifier URL を正規化せずに比べる
+
+- 強さ: MUST NOT (必須)
+- 主体: OP
+- 条件: Client Identifier URL を比べるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: as the Authorization Server MUST NOT normalize Client Identifier URLs when performing comparison. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/client-id 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する [条件、関数 documentIdentityFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/no-query: Client Identifier URL にクエリを含めない
+
+- 強さ: SHOULD NOT (推奨)
+- 主体: 明示なし
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: SHOULD NOT contain a query component (原文を取得して照合した)
+- 適用する制約:
+  - session/client-identifier/no-query client_id の URL はクエリを含まない [条件、関数 clientIdentifierPartsAllowed]。要求より厳しくする。理由: SHOULD NOT を例外なく適用し、クエリを含む client_id を拒否する。
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/no-userinfo: Client Identifier URL に userinfo を含めない
+
+- 強さ: MUST NOT (必須)
+- 主体: 明示なし
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: MUST NOT contain a userinfo component defined by [RFC3986] (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-identifier/no-userinfo client_id の URL は userinfo を含まない [条件、関数 clientIdentifierPartsAllowed]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/path-required: Client Identifier URL に / 以外のパスを含める
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: MUST contain a path component other than / (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-identifier/path client_id の URL は、空でも / でもないパスを持つ [条件、関数 clientIdentifierPartsAllowed]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/port-allowed: Client Identifier URL にポートを含めてよい
+
+- 強さ: MAY (任意)
+- 主体: 明示なし
+- 条件: client_id が Client Identifier URL であるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: MAY contain a port (原文を取得して照合した)
+- 適用する制約:
+  - session/client-identifier/parts 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない [分岐の腕、関数 isClientIdentifierUrl]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### oauth-cimd/url/simple-comparison: Client Identifier URL を文字列として比べる
+
+- 強さ: MUST (必須)
+- 主体: 明示なし
+- 条件: Client Identifier URL を比べるとき
+- 節: 3 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
+- 引用: Client Identifier URLs MUST be compared using simple string comparison, as defined in Section 6.2.1 of [RFC3986]. (原文を取得して照合した)
+- 未対応: 不変条件が無い。理由: 文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- 適用する制約:
+  - session/client-document/client-id 文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する [条件、関数 documentIdentityFailure]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
 
 ### OpenID Connect Core 1.0
 
@@ -2847,6 +3726,57 @@
 - 検出する変異:
   - なし
 
+### RFC 7591
+
+- 識別子: rfc7591
+- 版: RFC 7591
+- URL: https://www.rfc-editor.org/rfc/rfc7591.html
+- 強さの語の解釈の宣言: 節 1.1 https://www.rfc-editor.org/rfc/rfc7591.html#section-1.1
+  - 引用: document are to be interpreted as described in [RFC2119]. (原文を取得して照合した)
+
+#### rfc7591/metadata/grant-types-default: grant_types の省略は authorization_code だけを表す
+
+- 強さ: 語なし (記述)
+- 主体: RP
+- 条件: クライアントのメタデータに grant_types が無いとき
+- 節: 2 https://www.rfc-editor.org/rfc/rfc7591.html#section-2
+- 引用: If omitted, the default behavior is that the client will use only the "authorization_code" Grant Type. (原文を取得して照合した)
+- 適用する制約:
+  - session/client-document/grant-types-default 文書に grant_types が無ければ、authorization_code だけを使うものとする [分岐の腕、関数 declaredGrantTypes]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc7591/metadata/response-types-default: response_types の省略は code だけを表す
+
+- 強さ: 語なし (記述)
+- 主体: RP
+- 条件: クライアントのメタデータに response_types が無いとき
+- 節: 2 https://www.rfc-editor.org/rfc/rfc7591.html#section-2
+- 引用: If omitted, the default is that the client will use only the "code" response type. (原文を取得して照合した)
+- 適用する制約:
+  - session/client-document/response-types-default 文書に response_types が無ければ、code だけを使うものとする [分岐の腕、関数 declaredResponseTypes]。要求どおりに適用する
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
+#### rfc7591/metadata/unknown-ignored: 理解できないメタデータを無視する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: クライアントが、認可サーバーの理解できないメタデータを送ったとき
+- 節: 2 https://www.rfc-editor.org/rfc/rfc7591.html#section-2
+- 引用: The authorization server MUST ignore any client metadata sent by the client that it does not understand (原文を取得して照合した)
+- 未対応: 制約と不変条件が無い。理由: 草案は、この要求を文書に適用すると書いていない。saniwa は、設計判断として同じ扱いを選ぶ。文書の型 (ClientDocument) は規則が使う項目だけを持ち、外側の層がほかの項目を除く。 この処理は外側の層の要求であり、規則では確認していない。
+- 適用する制約:
+  - なし
+- 確認する不変条件:
+  - なし
+- 検出する変異:
+  - なし
+
 ### RFC 7636
 
 - 識別子: rfc7636
@@ -4032,6 +4962,79 @@
 - 根拠にする不変条件:
   - session/invariant/token-client-read Authorization ヘッダーと本文の client_secret の併用と、ヘッダーと本文の client_id の食い違いは、invalid_request になる。ほかのトークンリクエストは、1つの方法で読み取れた認証情報が登録内容に一致する場合だけ受け付け、それ以外は invalid_client になる
 
+### saniwa/client-document/application-type-inferred: 文書に application_type が無ければ、redirect_uri から種別を決める
+
+- 理由: 登録時の規則は、application_type の省略を web とみなし、web のクライアントに http の redirect_uri を許さない。このままでは、http のループバックだけを載せた端末のアプリの文書を拒否する。saniwa は、http のループバックの redirect_uri が1つでもあればネイティブ、無ければ web とする。文書に application_type があれば、saniwa はその値を変えない。この推定は、文書で登録するクライアントだけに使う。
+- 関係する要求: oidc-dcr/application-type/default-web
+- 根拠にする制約:
+  - session/client-document/application-type 文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗だけを返す
+
+- 理由: documentRegistration は、応答の状態コード、読み取りの可否、client_id、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。応答と client_id を先に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。
+- 根拠にする制約:
+  - session/client-document/check-order 文書の検証は順に行い、最初に見つけた失敗を返す
+  - session/client-document/registration 文書から作った登録内容は、登録時の規則に適合する
+  - session/client-document/status 文書の応答の状態コードは 200 である
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/encoded-dot-segments: パーセントエンコードしたドットも、パスのドットの要素として拒否する
+
+- 理由: 草案は . と .. の要素を禁じるが、%2e の表記に触れない。HTTP のライブラリが %2e%2e を .. と解釈すると、外側の層が取得する URL は client_id と異なる URL になる。このため saniwa は、. の全部か一部を %2e か %2E で書いた要素も拒否する。
+- 関係する要求: oauth-cimd/url/no-dot-segments
+- 根拠にする制約:
+  - session/client-identifier/dot-segment パスの要素が . か .. を表す。ドットは %2e か %2E でもよい
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/given-by-host: 外側の層が文書を取得し、規則は応答の状態コードと読み取った項目を検証する
+
+- 理由: 規則は純粋関数であり、通信できない。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードをそのまま規則に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が maxDocumentBytes を超えるか、規則が使う項目の型か形式が合わなければ、文書を読み取れなかったと規則に伝える。外側の層が、形式に合わない項目を、項目が無いものとして渡してはならない。規則は、無い認証の方式を none とみなし、無い application_type を redirect_uri から決めるため、誤った文書を受け入れるおそれがある。
+- 関係する要求: oauth-cimd/discovery/no-redirect-following、oauth-cimd/discovery/other-status、oauth-cimd/document/fetched-url
+- 根拠にする制約:
+  - session/client-document/readable 外側の層が読み取れなかった文書は、受け入れない
+  - session/client-document/status 文書の応答の状態コードは 200 である
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/maximum-bytes: 読み取る文書の上限の5キロバイトを、5120バイトとする
+
+- 理由: 草案は5キロバイトを勧めるが、1キロバイトが1000バイトか1024バイトかを定めない。saniwa は、受け入れる文書の多い1024バイトを選ぶ。規則は文書の大きさを測らない。外側の層が上限を読み、超えた文書を読み取れなかったものとして規則に渡す。
+- 関係する要求: oauth-cimd/document-size/limit、oauth-cimd/document-size/recommended
+- 根拠にする制約:
+  - session/client-document/maximum-bytes クライアントのメタデータ文書として読み取る上限を5120バイトとする
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/public-client-only: 文書で登録するクライアントの認証の方式は none だけとする
+
+- 理由: saniwa は、公開鍵によるクライアント認証に対応していない。文書は誰でも読めるため、共有の秘密も使えない。このため saniwa は、none を選べる文書だけを受け入れ、クライアントを公開クライアントとして扱う。private_key_jwt だけを挙げた文書は、対応する方式が無いものとして拒否する。
+- 関係する要求: oauth-cimd/client-auth/abort-unsupported、oauth-cimd/client-auth/select-supported
+- 根拠にする制約:
+  - session/client-document/none-selectable 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/unused-properties: 規則が使わない項目を無視し、client_name も規則に渡さない
+
+- 理由: 草案は、文書の未知の項目の扱いを定めない。RFC 7591 は、登録のリクエストの未知の項目を無視するよう求めるが、草案は、この要求を文書に適用すると書いていない。saniwa は、同じ扱いを選ぶ。拒否すると、ほかの認可サーバー向けの項目を持つ文書を使えないためである。client_name も使わない。DSL の文字列は ASCII に限るため、日本語の名前を表せない。
+- 関係する要求: rfc7591/metadata/unknown-ignored
+- 根拠にする制約:
+  - なし
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/url-check-only: client_id の URL の判定は、登録の有無と設定を見ない
+
+- 理由: isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。
+- 根拠にする制約:
+  - session/client-identifier/parts 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/client-secret/bounds: client_secret は、43文字以上256文字以下の base64url の文字列とする
 
 - 理由: 256ビットの乱数を base64url にすると43文字になる。形式に合わない client_secret を提示したトークンリクエストは、checkTokenRequest が invalid_client で拒否する。このため、短い値を登録しても認証に使えない。長さは乱数であることを保証しないため、client_secret は純粋関数の外側で乱数から作る。この外側の層は未実装で、DSL から設計し直す。上限は、過大な入力を照合の前に拒否するために置く。
@@ -4268,6 +5271,15 @@
 - 根拠にする不変条件:
   - session/invariant/max-age-honored 発行時点の認証からの経過時間が max_age を超えないか、そのリクエスト内で対象アカウントが認証した
 
+### saniwa/model/client-identifier-representatives: client_id の URL の解釈と、パスのドットの要素の判定を、代表値の対応表で検査する
+
+- 理由: Quint は URL の解釈と文字列の分割を直接表せない。このため、モデル検査は、代表の client_id と部品の対応表を使う。単体テストが、対応表と具体定義の一致を確認する。
+- 根拠にする制約:
+  - session/model/client-identifier-parse-table client_id の URL の解釈を、代表の client_id と部品の対応表に置き換える
+  - session/model/dot-segment-table パスのドットの要素の判定を、パスの代表値の対応表に置き換える
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/model/client-secret-representatives: client_secret を2つの代表値で検査する
 
 - 理由: 照合は等価比較だけなので、一致する値と一致しない値があれば判定の分岐をすべて通る。
@@ -4478,6 +5490,7 @@
 
 - 理由: https:/callback や https:///callback は、RFC 3986 の構文では正しい URI である。しかし http と https の URI は、権限部のホストが送り先を決める。ホストが無いと、ループバックの判定とポートの照合の対象が定まらず、利用者のブラウザが別の送り先に読み替える恐れがある。saniwa は、http と https で権限部かホストが無い URI を、解釈できない URI として拒否する。独自スキームは、権限部やホストが無くてもよい。
 - 根拠にする制約:
+  - session/client-identifier/interpretation URL として解釈できない client_id は、失敗として返す
   - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
 - 根拠にする不変条件:
@@ -4539,6 +5552,7 @@
 - 理由: RFC 3986 は、スキームとホストが大文字小文字を区別せず、正規形は小文字で、生成する側は小文字を使うべきだとする。照合は文字列で行うため、大文字を含む表記は、同じ送り先を指す小文字の表記と一致しない。saniwa は大文字を小文字に正規化しない。大文字を含む表記を登録できると、同じ送り先を指す2つの登録が別の値として並び、一致しない要求が登録済みのクライアントから出る。このため、スキームかホストに ASCII の大文字を含む URI は、登録で拒否する。パスとクエリと userinfo の大文字は対象にしない。ホストのパーセントエンコードは、別の判断が拒否する。構文として正しい URI の解釈の失敗とは別の失敗の種類として返し、後続の規則は小文字のスキームとホストだけを比べればよいものとする。
 - 関係する要求: rfc3986/host/case-insensitive、rfc3986/host/lowercase-producers、rfc3986/scheme/lowercase-canonical
 - 根拠にする制約:
+  - session/client-identifier/interpretation URL として解釈できない client_id は、失敗として返す
   - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/registration/uri-interpretable redirect_uri は、絶対 URI として解釈でき、スキームとホストが小文字で、http と https ではホストを持つ
 - 根拠にする不変条件:
@@ -4567,6 +5581,7 @@
 - 理由: ホストのパーセントエンコードは、RFC 3986 の構文では登録名の一部として正しい。しかしブラウザは、復号した名前に接続する。https://%6Cocalhost:8443/callback は、文字列として localhost と異なるため localhost の警告が出ず、https://%43lient.example/callback は、大文字を拒否する規則を回避する。saniwa は復号も正規化もしないため、文字列の比較では、復号した名前と別の URI になり、同じ送り先を指す複数の表記が並ぶ。このため、ホストにパーセントエンコードを含む URI は、すべてのスキームで解釈の失敗として拒否する。国際化ドメイン名は、xn-- で始まる ASCII の表記で登録する。userinfo、パス、クエリ、フラグメントのパーセントエンコードは、今までどおり受け入れる。失敗の種類は、構文の誤りと大文字の誤りとは別に持つ。登録では違反とし、照合では一致としない。
 - 関係する要求: rfc3986/comparison/simple-string-identical、rfc3986/host/case-insensitive
 - 根拠にする制約:
+  - session/client-identifier/interpretation URL として解釈できない client_id は、失敗として返す
   - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
 - 根拠にする不変条件:
   - なし
@@ -4576,6 +5591,7 @@
 - 理由: RFC 3986 の構文では、client.example. や localhost. は登録名として正しい。しかしブラウザは、末尾のドットを無視して localhost. を localhost と同じ名前に、127.0.0.1. を 127.0.0.1 に解決する。saniwa は正規化しないため、これらはループバックの表記にも localhost の警告の対象にも当たらず、規則を回避できる。このため、ホストが末尾のドットで終わる URI は、すべてのスキームで解釈の失敗として拒否する。先頭のドット (.localhost) と、途中の空の要素 (a..b) は、末尾のドットを使った規則の回避にならないため、拒否しない。
 - 関係する要求: rfc3986/comparison/simple-string-identical、rfc8252/loopback/any-port
 - 根拠にする制約:
+  - session/client-identifier/interpretation URL として解釈できない client_id は、失敗として返す
   - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
 - 根拠にする不変条件:
   - なし
@@ -4594,12 +5610,14 @@
 
 - 理由: redirect_uri の規則は、文字列の前方一致や正規表現で判定せず、解釈した部品 (スキーム、権限部の有無、userinfo、ホスト、ポート、パス、クエリ、フラグメント) で判定する。解釈は外部関数に委ね、失敗を返せるものとする。
 - 根拠にする制約:
+  - session/client-identifier/interpret client_id を、redirect_uri と同じ契約で部品に分ける
   - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/server-uri/interpret 発行者の識別子とエンドポイントの URI を、redirect_uri と同じ契約で部品に分ける
   - session/uri-parts/fragment URI のフラグメントは ASCII の文字列である
   - session/uri-parts/host URI のホストは ASCII の文字列である
   - session/uri-parts/host-label ホストを区切った要素は ASCII の文字列である
   - session/uri-parts/path URI のパスは ASCII の文字列である
+  - session/uri-parts/path-segment パスを区切った要素は ASCII の文字列である
   - session/uri-parts/port URI のポートは ASCII の文字列である
   - session/uri-parts/query URI のクエリは ASCII の文字列である
   - session/uri-parts/scheme URI のスキームは ASCII の文字列である
@@ -4613,6 +5631,10 @@
 - 理由: RFC 3986 の 6.2.1 は、2つの URI が文字列として同一なら同等と結論してよいとし、文字ごとの比較をコードポイントごとに行うよう勧める。逆に、文字列が異なる URI が同等かは、正規化の規則に依存する。URI を部品に分けて比べるとき、正規化 (大文字小文字、パーセントエンコード、既定のポートの省略、パスのドットの除去、IP の別表記の統一) を行うと、元の文字列が異なる URI が同じ部品になり、完全一致の規則が崩れる。saniwa は正規化せず、各部品を元の文字列の部分文字列とし、部品を組み立て直すと元の文字列に戻るものとする。構文に合う URI は、パスの無い URI、既定のポートを明示した URI、クエリにアポストロフィを含む URI も含めて、解釈できる。別の表記の URI は、別の文字列として一致しない。
 - 関係する要求: rfc3986/comparison/simple-string-codepoint、rfc3986/comparison/simple-string-identical
 - 根拠にする制約:
+  - session/client-identifier/interpret client_id を、redirect_uri と同じ契約で部品に分ける
+  - session/client-identifier/interpretation URL として解釈できない client_id は、失敗として返す
+  - session/client-identifier/not-issuer client_id は、自分の発行者の識別子と異なる
+  - session/client-identifier/uninterpretable URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない
   - session/redirect-uri/equal-except-port ポート以外の部品がすべて一致し、userinfo もフラグメントも含まない
   - session/redirect-uri/interpret redirect_uri を元の文字列の部分文字列に分ける。構文に合わない文字列と、パーセントエンコードを含むホストと、小文字でないスキームとホストと、末尾のドットで終わるホストと、ホストの無い http は失敗とする
   - session/redirect-uri/interpretation 解釈できない redirect_uri は、失敗として返す
@@ -5125,9 +6147,12 @@
   - checkTokenRequest
   - codeDiscardable
   - codeLifetimeAllowed
+  - documentReadLimit
+  - documentRegistration
   - endpointsAllowed
   - errorPage
   - idTokenLifetimeAllowed
+  - isClientIdentifierUrl
   - issuerAllowed
   - providerMetadata
   - readDestination
@@ -5150,6 +6175,41 @@
 
 OP が主体か主体が明示されていない必須の要求のうち、適用する制約が無いか、確認する不変条件も到達確認も無いものを、理由つきで載せる。
 
+- oauth-cimd/authorization-response/iss: 制約と不変条件が無い。後の変更で扱う。認可応答は、既存の redirectOf が必ず iss を含める。文書で登録したクライアントへの応答は、認可の操作につなぐ変更で加える。
+- oauth-cimd/cache/no-errors: 制約と不変条件が無い。外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。
+- oauth-cimd/cache/no-invalid-documents: 制約と不変条件が無い。外側の層は、documentRegistration が登録内容を返した応答だけをキャッシュする。 この処理は外側の層の要求であり、規則では確認していない。
+- oauth-cimd/client-auth/abort-unsupported: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/client-auth/method-listed: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/client-auth/no-registration-default: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/client-auth/none-assumed: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/client-auth/recognize-list: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/client-auth/reject-credentials: 制約と不変条件が無い。後の変更で扱う。文書で登録したクライアントのトークンリクエストの認証は、認可の操作につなぐ変更で加える。
+- oauth-cimd/discovery-error/no-redirect: 制約と不変条件が無い。後の変更で扱う。documentRegistration は失敗の理由だけを返す。リダイレクトしない応答は、認可の操作につなぐ変更で加える。
+- oauth-cimd/discovery-error/token-endpoint: 制約と不変条件が無い。後の変更で扱う。認可コードの交換では文書を取得しない設計とする。文書で登録したクライアントの交換の応答は、認可の操作につなぐ変更で決める。
+- oauth-cimd/discovery/empty-intersection: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/discovery/intersection: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/discovery/no-redirect-following: 制約と不変条件が無い。規則は、3xx を含む 200 以外の状態コードを拒否する。外側の層は、リダイレクトを追従せず、受け取った状態コードを規則に渡す。 この処理は外側の層の要求であり、規則では確認していない。
+- oauth-cimd/discovery/other-status: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/document/client-id: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/document/fetched-url: 制約と不変条件が無い。規則は、文書の client_id をリクエストの client_id と比べる。外側の層は、client_id の文字列を変えずに取得先の URL とする。 この処理は外側の層の要求であり、規則では確認していない。
+- oauth-cimd/document/status-ok: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/prior-decision/scope: 制約と不変条件が無い。後の変更で扱う。同意は、既存の規則がクライアントごとに記録する。文書で登録したクライアントの同意は、認可の操作につなぐ変更で加える。resource パラメーターには対応していない。
+- oauth-cimd/redirect/exact-match: 制約と不変条件が無い。後の変更で扱う。文書から作った登録内容を、認可リクエストの redirect_uri と照合する処理は、認可の操作につなぐ変更で加える。照合には、既存の redirectUriMatches を使う。
+- oauth-cimd/redirect/registration-required: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/restrictions/no-client-secret: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/restrictions/no-private-key: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/restrictions/one-key-source: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/restrictions/shared-secret-methods: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/server-metadata/support: 制約と不変条件が無い。後の変更で扱う。文書による登録を認可の操作で使えないため、対応していると示さない。メタデータの項目は、認可の操作につなぐ変更で加える。
+- oauth-cimd/ssrf/no-loopback-in-production: 制約と不変条件が無い。外側の層は、ループバックからの取得を許す開発用の例外を、本番の配備で使わない。 この処理は外側の層の要求であり、規則では確認していない。
+- oauth-cimd/ssrf/special-use-addresses: 制約と不変条件が無い。外側の層は、名前を解決した後に実際に接続する IP アドレスを調べ、特別用途のアドレスには接続しない。 この処理は外側の層の要求であり、規則では確認していない。
+- oauth-cimd/url/https-scheme: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/url/no-dot-segments: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/url/no-fragment: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/url/no-normalization: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/url/no-userinfo: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/url/path-required: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
+- oauth-cimd/url/simple-comparison: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
 - oidc-core/authorization-endpoint/get-and-post: 制約と不変条件が無い。HTTP のメソッドはモデルに無い。GET と POST を受け付けることは、HTTP の層の要求である。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - oidc-core/id-token/aud: 制約が無い。aud は、コードが持つ client_id の代入で、条件を持たないため、制約は無い。交換したクライアントとの一致を、不変条件 (idTokenBound) で確認する。
 - oidc-core/id-token/iat: 制約が無い。iat は、交換の時刻の代入で、条件を持たないため、制約は無い。交換の時刻との一致を、不変条件 (idTokenBound) で確認する。
@@ -5183,6 +6243,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - rfc6749/redirect-uri/query-retained: 制約と不変条件が無い。規則は、登録と一致した redirect_uri をそのまま宛先として返す。応答のパラメーターをクエリに加える処理は HTTP の層の要求であるため、制約も不変条件も無い。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。
 - rfc6749/token-response/scope: 制約が無い。応答の scope は、トークンが持つ scope の代入で、条件を持たないため、制約は無い。求められた scope との一致を、不変条件 (tokenEndpointResponses) で確認する。
 - rfc6750/token/unguessable: 制約と不変条件が無い。アクセストークンは、暗号用の乱数から256ビットで作る要求である。乱数の生成は純粋関数の外側に置く。外側の層は未実装で、DSL から設計し直すため、この要求は確認していない。攻撃者のアクションは、知っている値だけを使い、推測は扱わない。
+- rfc7591/metadata/unknown-ignored: 制約と不変条件が無い。草案は、この要求を文書に適用すると書いていない。saniwa は、設計判断として同じ扱いを選ぶ。文書の型 (ClientDocument) は規則が使う項目だけを持ち、外側の層がほかの項目を除く。 この処理は外側の層の要求であり、規則では確認していない。
 - rfc7636/code-challenge/bind-to-code: 制約が無い。code_challenge を認可コードに紐づけることは、認可コードの作成時のフィールドの代入で、条件を持たない。紐づけを制約として書けないため、制約は無い。code_challenge_method は保持せず、S256 だけを扱う。交換で照合する不変条件 (exchangeBound) が、code_challenge の紐づけの欠落を間接的に検出する。
 - rfc7636/code-challenge/no-expose: 制約と不変条件が無い。code_challenge を他者が取り出せる形でクライアントのリクエストに含めないことは、モデルに通信の経路と第三者が無いため、扱っていない。
 - rfc8252/client-auth/shared-secret-as-public: 不変条件が無い。ネイティブクライアントの認証情報は、登録時の規則 (registrationFindings) で拒否する。モデル検査の不変条件では確認していない。
@@ -5192,6 +6253,20 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 
 OP が主体でない要求と、任意の要求のうち、どの制約も不変条件も参照しないものを、理由つきで載せる。
 
+- oauth-cimd/cache/http-headers: SHOULD で OP が主体だが、HTTP のヘッダーの読み取りは外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- oauth-cimd/cache/maximum: SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、上限を設ける。
+- oauth-cimd/cache/minimum: SHOULD で OP が主体である。後の変更で扱う。キャッシュの期限を決める規則で、下限を設ける。
+- oauth-cimd/cache/rate-limit: MAY で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- oauth-cimd/discovery-error/abort: SHOULD で OP が主体である。後の変更で扱う。認可リクエストの中止は、認可の操作につなぐ変更で加える。
+- oauth-cimd/discovery-error/inform-user: SHOULD で OP が主体だが、利用者にエラーを知らせる画面の表示は、画面を持たないヘッドレスなモデルの範囲外である。
+- oauth-cimd/discovery-error/keep-cached: SHOULD NOT で OP が主体だが、キャッシュの保存は外側の層の要求である。文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- oauth-cimd/discovery/accept-header: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- oauth-cimd/discovery/fetch: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- oauth-cimd/discovery/refetch: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- oauth-cimd/display/hostname: SHOULD で OP が主体である。後の変更で扱う。画面に渡すホスト名は、認可の操作につなぐ変更で応答に加える。表示は外側の層の要求である。
+- oauth-cimd/privacy/no-user-information: SHOULD で OP が主体だが、文書の取得は純粋関数の外側の層の要求であるため、制約が無い。規則では確認していない。
+- oauth-cimd/redirect/loopback-exception: ポートの違いを許す例外である。後の変更で扱う。認可リクエストの redirect_uri との照合は、認可の操作につなぐ変更で加え、既存の redirectUriMatches の例外を使う。
+- oauth-cimd/url/client-normalizes: SHOULD で RP が主体である。OP は、client_id を正規化せずに文字列として比べる。
 - oidc-core/client-auth/default-basic: 登録の入力で認証の方法を省略した場合の既定値である。モデルの登録内容は認証の方法を必ず持ち、省略を表さない。
 - oidc-core/redirect-uri/required: RP が主体である。モデルの認可リクエストは redirect_uri を必ず持つ。
 - oidc-core/token-request/redirect-uri-omitted: MAY で、redirect_uri の無い交換を受け付けない。checkTokenRequest が invalid_request で拒否する。

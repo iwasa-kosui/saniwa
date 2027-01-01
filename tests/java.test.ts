@@ -17,6 +17,7 @@ import { splitUri } from "../src/eval/uri.ts";
 import { Ty } from "../src/ir/ir.ts";
 import type { Expr, FnDef, Module } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
+import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
@@ -79,7 +80,7 @@ const written = (root: string, sources: ReadonlyMap<string, string>): readonly s
   });
 
 const samples = 1000;
-const sessionCases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model)];
+const sessionCases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors];
 const vectors: {
   readonly vectors: readonly { readonly input: string; readonly ok?: Readonly<Record<string, string | boolean | null>>; readonly error?: string }[];
 } = JSON.parse(
@@ -197,6 +198,13 @@ describe("操作の応答", () => {
   it("認可の手順の各操作が、定めた応答を返す", () => {
     const answered = responseKeys(respond(requestLines(scenario)));
     expect(scenario.map((s, i) => [s.label, answered[i]])).toEqual(scenario.map((s) => [s.label, s.expected]));
+  });
+});
+
+describe("client_id の URL の判定と、文書の検証", () => {
+  it("境界の入力で、定めた結果を返す", () => {
+    const answered = responseKeys(respond(requestLines(clientDocumentScenario)));
+    expect(clientDocumentScenario.map((s, i) => [s.label, answered[i]])).toEqual(clientDocumentScenario.map((s) => [s.label, s.expected]));
   });
 });
 

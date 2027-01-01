@@ -1,0 +1,605 @@
+import {
+  applies, arm, because, bool, boolT, byDecision, constant, constraint, err, extern1Failing, fn0, fn1, fn2, ifElse, int, intT, matchOption, matchResult, none, ok, optionOf, partial, resultOf, setLit, setOf, some, split, stricter,
+} from "../../src/dsl/core.ts";
+import type { ConstraintSpec, FnSpec, P, T } from "../../src/dsl/core.ts";
+import * as dec from "./decisions.ts";
+import { supportedGrantTypes } from "./http.ts";
+import { issuer, parseServerUri } from "./id-token.ts";
+import { supportedResponseTypes } from "./parameters.ts";
+import { isHttpLoopbackUri, registrationFindings } from "./redirect-uri.ts";
+import * as rq from "./requirements.ts";
+import {
+  ApplicationType, ClientAuthentication, ClientDocument, ClientId, ClientRegistration, DocumentCredential, DocumentFailure, DocumentResponse, GrantTypeParam, MetadataValue, PathSegment, ResponseTypeParam,
+  UriError, UriFragment, UriParts, UriPath, UriQuery, UriScheme, UriUserinfo,
+} from "./types.ts";
+
+const param = <A>(name: string, t: T<A>): P<A> => [name, t];
+const spec = (name: string, summary: string): FnSpec => ({ name, summary });
+
+const laterOperation = "文書を拒否することだけを扱う。リクエストへの応答は、認可の操作につなぐ変更で扱う。";
+
+export const interpretClientIdentifier = extern1Failing(
+  {
+    name: "interpretClientIdentifier",
+    summary: "client_id を URL として部品に分ける。契約は redirect_uri の解釈と同じである",
+    runtime: "std.uri.parse",
+    constraint: {
+      id: "session/client-identifier/interpret",
+      title: "client_id を、redirect_uri と同じ契約で部品に分ける",
+      basis: [byDecision(dec.uriParts), byDecision(dec.verbatimUri)],
+    },
+  },
+  param("client", ClientId),
+  UriParts,
+  UriError,
+);
+
+export const parseClientIdentifier = fn1(
+  spec("parseClientIdentifier", "client_id を URL として部品に分ける。解釈できなければ失敗を返す"),
+  param("client", ClientId),
+  resultOf(UriParts, UriError),
+  (client) =>
+    matchResult(
+      interpretClientIdentifier.call(client),
+      {
+        Ok: arm("parts", (parts) => ok(parts, UriError)),
+        Err: arm("failure", (failure) => err(UriParts, failure)),
+      },
+      {
+        id: "session/client-identifier/interpretation",
+        title: "URL として解釈できない client_id は、失敗として返す",
+        basis: [
+          stricter(rq.cimdUrlHttps, "https の URL でも、大文字を含むホスト、パーセントエンコードを含むホスト、末尾がドットのホストは、失敗とする。"),
+          byDecision(dec.verbatimUri),
+          byDecision(dec.lowercaseSchemeAndHost),
+          byDecision(dec.noPercentEncodedHost),
+          byDecision(dec.noTrailingDotHost),
+          byDecision(dec.httpRequiresHost),
+        ],
+      },
+    ),
+);
+
+const dots = [".", "%2e", "%2E"];
+const dotSegments = [...dots, ...dots.flatMap((first) => dots.map((second) => `${first}${second}`))];
+
+export const hasDotSegment = fn1(
+  spec("hasDotSegment", "パスを / で区切った要素に、. か .. を表すものがあるか判定する。ドットを %2e か %2E で書いた要素も対象にする"),
+  param("path", UriPath),
+  boolT,
+  (path) =>
+    split(path, "/", PathSegment).listFold(bool(false), "found", "segment", (found, segment) =>
+      found.or(
+        constraint(
+          {
+            id: "session/client-identifier/dot-segment",
+            title: "パスの要素が . か .. を表す。ドットは %2e か %2E でもよい",
+            basis: [applies(rq.cimdUrlNoDotSegments), byDecision(dec.encodedDotSegments)],
+          },
+          setLit(PathSegment, ...dotSegments.map((segment) => PathSegment.lit(segment))).contains(segment),
+        ),
+      )),
+);
+
+export const differsFromIssuer = fn1(
+  spec("differsFromIssuer", "client_id の部品が、発行者の識別子の部品と異なるか判定する。部品は元の文字列の部分文字列なので、部品がすべて等しければ文字列も等しい"),
+  param("parts", UriParts),
+  boolT,
+  (parts) =>
+    constraint(
+      {
+        id: "session/client-identifier/not-issuer",
+        title: "client_id は、自分の発行者の識別子と異なる",
+        basis: [
+          partial(rq.cimdIdentifierConfusion, "自分の発行者の識別子との比較だけを扱う。"),
+          partial(rq.cimdIdentifierConfusionTargets, "自分の発行者の識別子だけを扱う。saniwa は、信頼するほかの認可サーバーとリソースサーバーの識別子を知らない。"),
+          byDecision(dec.verbatimUri),
+        ],
+      },
+      matchResult(parseServerUri.call(issuer), {
+        Ok: arm("issuerParts", (issuerParts) => parts.neq(issuerParts)),
+        Err: () => bool(false),
+      }),
+    ),
+);
+
+export const clientIdentifierPartsAllowed = fn1(
+  spec("clientIdentifierPartsAllowed", "client_id の URL の部品が、クライアントのメタデータ文書の URL の条件をすべて満たすか判定する"),
+  param("parts", UriParts),
+  boolT,
+  (parts) =>
+    constraint(
+      { id: "session/client-identifier/https", title: "client_id の URL は https である", basis: [applies(rq.cimdUrlHttps)] },
+      parts.get("scheme").eq(UriScheme.lit("https")),
+    )
+      .and(constraint(
+        { id: "session/client-identifier/no-userinfo", title: "client_id の URL は userinfo を含まない", basis: [applies(rq.cimdUrlNoUserinfo)] },
+        parts.get("userinfo").eq(none(UriUserinfo)),
+      ))
+      .and(constraint(
+        { id: "session/client-identifier/path", title: "client_id の URL は、空でも / でもないパスを持つ", basis: [applies(rq.cimdUrlPath)] },
+        setLit(UriPath, UriPath.lit(""), UriPath.lit("/")).contains(parts.get("path")).not(),
+      ))
+      .and(hasDotSegment.call(parts.get("path")).not())
+      .and(constraint(
+        {
+          id: "session/client-identifier/no-query",
+          title: "client_id の URL はクエリを含まない",
+          basis: [stricter(rq.cimdUrlNoQuery, "SHOULD NOT を例外なく適用し、クエリを含む client_id を拒否する。")],
+        },
+        parts.get("query").eq(none(UriQuery)),
+      ))
+      .and(constraint(
+        { id: "session/client-identifier/no-fragment", title: "client_id の URL はフラグメントを含まない", basis: [applies(rq.cimdUrlNoFragment)] },
+        parts.get("fragment").eq(none(UriFragment)),
+      ))
+      .and(differsFromIssuer.call(parts)),
+);
+
+export const isClientIdentifierUrl = fn1(
+  spec(
+    "isClientIdentifierUrl",
+    "client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない",
+  ),
+  param("client", ClientId),
+  boolT,
+  (client) =>
+    matchResult(parseClientIdentifier.call(client), {
+      Ok: because(
+        {
+          id: "session/client-identifier/parts",
+          title: "解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない",
+          basis: [applies(rq.cimdUrlPort), byDecision(dec.clientIdentifierIsNotEnough)],
+        },
+        arm("parts", (parts) => clientIdentifierPartsAllowed.call(parts)),
+      ),
+      Err: because(
+        {
+          id: "session/client-identifier/uninterpretable",
+          title: "URL として解釈できない client_id は、クライアントのメタデータ文書の URL ではない",
+          basis: [partial(rq.cimdUrlHttps, "URL として解釈できない client_id を拒否することだけを扱う。"), byDecision(dec.verbatimUri)],
+        },
+        () => bool(false),
+      ),
+    }),
+);
+
+export const maxDocumentBytes = constant("maxDocumentBytes", intT, int(5120), {
+  id: "session/client-document/maximum-bytes",
+  title: "クライアントのメタデータ文書として読み取る上限を5120バイトとする",
+  basis: [
+    partial(rq.cimdSizeLimit, "上限の値だけを決める。読み取りを打ち切る処理は、外側の層の要求である。"),
+    applies(rq.cimdSizeRecommended),
+    byDecision(dec.documentSizeBytes),
+  ],
+});
+
+export const documentReadLimit = fn0(
+  spec(
+    "documentReadLimit",
+    "クライアントのメタデータ文書として読み取る上限のバイト数を返す。外側の層は、本文がこの大きさを超えたら読み取りを打ち切り、documentRegistration の document に None を渡す",
+  ),
+  intT,
+  () => maxDocumentBytes,
+);
+
+export const sharedSecretMethods = constant(
+  "sharedSecretMethods",
+  setOf(MetadataValue),
+  setLit(MetadataValue, ...["client_secret_basic", "client_secret_post", "client_secret_jwt"].map((method) => MetadataValue.lit(method))),
+  {
+    id: "session/client-document/shared-secret-methods",
+    title: "共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする",
+    basis: [
+      partial(rq.cimdSharedSecretMethodsAny, "草案が名前を挙げた3つの方式だけを扱う。ほかの方式が共有の秘密を使うかを、saniwa は名前から判定できない。"),
+    ],
+  },
+);
+
+export const readDocument = fn1(
+  spec("readDocument", "取得した応答から、検証する文書を取り出す。状態コードが 200 でないか、外側の層が文書を読み取れなかったら、失敗を返す"),
+  param("response", DocumentResponse),
+  resultOf(ClientDocument, DocumentFailure),
+  (response) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/status",
+          title: "文書の応答の状態コードは 200 である",
+          basis: [applies(rq.cimdDocumentStatus), applies(rq.cimdOtherStatus), byDecision(dec.documentGivenByHost), byDecision(dec.documentCheckOrder)],
+        },
+        response.get("status").eq(int(200)),
+      ),
+      matchOption(response.get("document"), {
+        Some: arm("document", (document) => ok(document, DocumentFailure)),
+        None: because(
+          {
+            id: "session/client-document/readable",
+            title: "外側の層が読み取れなかった文書は、受け入れない",
+            basis: [byDecision(dec.documentGivenByHost)],
+          },
+          () => err(ClientDocument, DocumentFailure.of("UnreadableDocument")),
+        ),
+      }),
+      err(ClientDocument, DocumentFailure.of("UnexpectedStatus")),
+    ),
+);
+
+export const documentIdentityFailure = fn2(
+  spec("documentIdentityFailure", "文書の client_id が、リクエストの client_id と文字列として一致しなければ、失敗の理由を返す"),
+  param("client", ClientId),
+  param("document", ClientDocument),
+  optionOf(DocumentFailure),
+  (client, document) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/client-id",
+          title: "文書は client_id を持ち、その値はリクエストの client_id と文字列として一致する",
+          basis: [applies(rq.cimdDocumentClientId), applies(rq.cimdUrlComparison), applies(rq.cimdUrlNotNormalized)],
+        },
+        document.get("clientId").eq(some(client)),
+      ),
+      none(DocumentFailure),
+      some(DocumentFailure.of("ClientIdMismatch")),
+    ),
+);
+
+export const documentCredentialFailure = fn1(
+  spec("documentCredentialFailure", "文書が共有の秘密か秘密鍵を含むか、jwks と jwks_uri をどちらも含めば、失敗の理由を返す"),
+  param("credentials", setOf(DocumentCredential)),
+  optionOf(DocumentFailure),
+  (credentials) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/no-client-secret",
+          title: "文書に client_secret か client_secret_expires_at があれば、受け入れない",
+          basis: [applies(rq.cimdNoClientSecret)],
+        },
+        credentials.contains(DocumentCredential.of("ClientSecret")).or(credentials.contains(DocumentCredential.of("ClientSecretExpiresAt"))),
+      ),
+      some(DocumentFailure.of("SharedSecretIncluded")),
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/no-private-key",
+          title: "文書に秘密鍵があれば、受け入れない",
+          basis: [applies(rq.cimdNoPrivateKey)],
+        },
+        credentials.contains(DocumentCredential.of("PrivateKey")),
+      ),
+      some(DocumentFailure.of("PrivateKeyIncluded")),
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/one-key-source",
+          title: "文書に jwks と jwks_uri がどちらもあれば、受け入れない",
+          basis: [applies(rq.cimdOneKeySource)],
+        },
+        credentials.contains(DocumentCredential.of("Jwks")).and(credentials.contains(DocumentCredential.of("JwksUri"))),
+      ),
+      some(DocumentFailure.of("BothKeySourcesIncluded")),
+      none(DocumentFailure),
+    ))),
+);
+
+export const singleAuthMethod = fn1(
+  spec("singleAuthMethod", "文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す"),
+  param("document", ClientDocument),
+  setOf(MetadataValue),
+  (document) =>
+    matchOption(document.get("authMethod"), {
+      Some: because(
+        {
+          id: "session/client-document/single-auth-method",
+          title: "token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う",
+          basis: [
+            partial(rq.cimdSharedSecretMethodsAny, "token_endpoint_auth_method の値を、調べる対象に含めることだけを扱う。"),
+            partial(rq.cimdAuthMethodListed, "token_endpoint_auth_method の値を取り出すことだけを扱う。"),
+          ],
+        },
+        arm("method", (method) => setLit(MetadataValue, method)),
+      ),
+      None: () => setLit(MetadataValue),
+    }),
+);
+
+export const declaredAuthMethods = fn1(
+  spec(
+    "declaredAuthMethods",
+    "認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする",
+  ),
+  param("document", ClientDocument),
+  setOf(MetadataValue),
+  (document) =>
+    matchOption(document.get("authMethods"), {
+      Some: because(
+        {
+          id: "session/client-document/auth-methods-listed",
+          title: "token_endpoint_auth_methods_supported があれば、その値を候補とする",
+          basis: [applies(rq.cimdAuthRecognizesList)],
+        },
+        arm("methods", (methods) => methods),
+      ),
+      None: () =>
+        ifElse(
+          constraint(
+            {
+              id: "session/client-document/auth-method-absent",
+              title: "認証の方式を示す項目がどちらも無ければ、none だけを候補とする",
+              basis: [applies(rq.cimdAuthNoneAssumed), applies(rq.cimdAuthNoDefault)],
+            },
+            document.get("authMethod").eq(none(MetadataValue)),
+          ),
+          setLit(MetadataValue, MetadataValue.lit("none")),
+          singleAuthMethod.call(document),
+        ),
+    }),
+);
+
+export const singleAuthMethodListed = fn1(
+  spec("singleAuthMethodListed", "認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する"),
+  param("document", ClientDocument),
+  boolT,
+  (document) =>
+    constraint(
+      {
+        id: "session/client-document/auth-method-listed",
+        title: "認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる",
+        basis: [applies(rq.cimdAuthMethodListed)],
+      },
+      matchOption(document.get("authMethods"), {
+        Some: arm("methods", (methods) => singleAuthMethod.call(document).forall("method", (method) => methods.contains(method))),
+        None: () => bool(true),
+      }),
+    ),
+);
+
+export const documentAuthenticationFailure = fn1(
+  spec("documentAuthenticationFailure", "文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す"),
+  param("document", ClientDocument),
+  optionOf(DocumentFailure),
+  (document) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/no-shared-secret-method",
+          title: "文書が共有の秘密を使う認証の方式を1つでも宣言すれば、受け入れない",
+          basis: [partial(rq.cimdSharedSecretMethodsAny, "草案が名前を挙げた3つの方式だけを扱う。")],
+        },
+        sharedSecretMethods.exists("method", (method) => declaredAuthMethods.call(document).union(singleAuthMethod.call(document)).contains(method)),
+      ),
+      some(DocumentFailure.of("SharedSecretMethod")),
+    ifElse(
+      singleAuthMethodListed.call(document),
+      ifElse(
+        constraint(
+          {
+            id: "session/client-document/none-selectable",
+            title: "文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない",
+            basis: [
+              applies(rq.cimdAuthSelectSupported),
+              applies(rq.cimdAuthIgnoreUnsupported),
+              partial(rq.cimdAuthUnsupported, laterOperation),
+              byDecision(dec.documentPublicClientOnly),
+            ],
+          },
+          declaredAuthMethods.call(document).contains(MetadataValue.lit("none")),
+        ),
+        none(DocumentFailure),
+        some(DocumentFailure.of("NoSupportedMethod")),
+      ),
+      some(DocumentFailure.of("MethodNotListed")),
+    )),
+);
+
+const absentTypes = (id: string, title: string, requirement: Parameters<typeof applies>[0]): ConstraintSpec => ({ id, title, basis: [applies(requirement)] });
+
+export const declaredGrantTypes = fn1(
+  spec("declaredGrantTypes", "文書の grant_types を返す。項目が無ければ authorization_code だけとする"),
+  param("document", ClientDocument),
+  setOf(GrantTypeParam),
+  (document) =>
+    matchOption(document.get("grantTypes"), {
+      Some: arm("declared", (declared) => declared),
+      None: because(
+        absentTypes("session/client-document/grant-types-default", "文書に grant_types が無ければ、authorization_code だけを使うものとする", rq.rfc7591GrantTypesDefault),
+        () => setLit(GrantTypeParam, GrantTypeParam.lit("authorization_code")),
+      ),
+    }),
+);
+
+export const declaredResponseTypes = fn1(
+  spec("declaredResponseTypes", "文書の response_types を返す。項目が無ければ code だけとする"),
+  param("document", ClientDocument),
+  setOf(ResponseTypeParam),
+  (document) =>
+    matchOption(document.get("responseTypes"), {
+      Some: arm("declared", (declared) => declared),
+      None: because(
+        absentTypes("session/client-document/response-types-default", "文書に response_types が無ければ、code だけを使うものとする", rq.rfc7591ResponseTypesDefault),
+        () => setLit(ResponseTypeParam, ResponseTypeParam.lit("code")),
+      ),
+    }),
+);
+
+export const supportsDeclaredGrantType = fn1(
+  spec("supportsDeclaredGrantType", "文書の grant_types に、OP が対応する値があるか判定する"),
+  param("document", ClientDocument),
+  boolT,
+  (document) =>
+    constraint(
+      {
+        id: "session/client-document/grant-types",
+        title: "文書の grant_types は、OP が対応する値を1つ以上含む",
+        basis: [
+          partial(rq.cimdIntersection, "grant_types の共通部分が空かどうかだけを扱う。"),
+          partial(rq.cimdEmptyIntersection, `grant_types だけを扱う。${laterOperation}`),
+        ],
+      },
+      declaredGrantTypes.call(document).exists("grantType", (grantType) => supportedGrantTypes.contains(grantType)),
+    ),
+);
+
+export const supportsDeclaredResponseType = fn1(
+  spec("supportsDeclaredResponseType", "文書の response_types に、OP が対応する値があるか判定する"),
+  param("document", ClientDocument),
+  boolT,
+  (document) =>
+    constraint(
+      {
+        id: "session/client-document/response-types",
+        title: "文書の response_types は、OP が対応する値を1つ以上含む",
+        basis: [
+          partial(rq.cimdIntersection, "response_types の共通部分が空かどうかだけを扱う。"),
+          partial(rq.cimdEmptyIntersection, `response_types だけを扱う。${laterOperation}`),
+        ],
+      },
+      declaredResponseTypes.call(document).exists("responseType", (responseType) => supportedResponseTypes.contains(responseType)),
+    ),
+);
+
+export const documentFlowFailure = fn1(
+  spec("documentFlowFailure", "文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す"),
+  param("document", ClientDocument),
+  optionOf(DocumentFailure),
+  (document) =>
+    ifElse(
+      supportsDeclaredGrantType.call(document),
+      ifElse(supportsDeclaredResponseType.call(document), none(DocumentFailure), some(DocumentFailure.of("NoSupportedResponseType"))),
+      some(DocumentFailure.of("NoSupportedGrantType")),
+    ),
+);
+
+const firstFailure: ConstraintSpec = {
+  id: "session/client-document/check-order",
+  title: "文書の検証は順に行い、最初に見つけた失敗を返す",
+  basis: [byDecision(dec.documentCheckOrder)],
+};
+
+export const documentFailureOf = fn2(
+  spec("documentFailureOf", "文書の client_id、秘密と鍵、認証の方式、グラントと応答の種類を順に調べ、最初に見つけた失敗の理由を返す"),
+  param("client", ClientId),
+  param("document", ClientDocument),
+  optionOf(DocumentFailure),
+  (client, document) =>
+    matchOption(documentIdentityFailure.call(client, document), {
+      Some: arm("identity", (identity) => some(identity)),
+      None: () =>
+        matchOption(documentCredentialFailure.call(document.get("credentials")), {
+          Some: arm("credential", (credential) => some(credential)),
+          None: () =>
+            matchOption(documentAuthenticationFailure.call(document), {
+              Some: arm("authentication", (authentication) => some(authentication)),
+              None: () => documentFlowFailure.call(document),
+            }, firstFailure),
+        }, firstFailure),
+    }, firstFailure),
+);
+
+export const documentApplicationType = fn1(
+  spec("documentApplicationType", "文書で登録するクライアントの種別を決める。application_type があればその値、無ければ redirect_uri から決める"),
+  param("document", ClientDocument),
+  ApplicationType,
+  (document) =>
+    matchOption(document.get("applicationType"), {
+      Some: arm("declared", (declared) => declared),
+      None: () =>
+        ifElse(
+          constraint(
+            {
+              id: "session/client-document/application-type",
+              title: "文書に application_type が無く、http のループバックの redirect_uri があれば、ネイティブクライアントとする",
+              basis: [byDecision(dec.documentApplicationTypeInferred)],
+            },
+            document.get("redirectUris").exists("uri", (uri) => isHttpLoopbackUri.call(uri)),
+          ),
+          ApplicationType.of("Native"),
+          ApplicationType.of("Web"),
+        ),
+    }),
+);
+
+export const registrationOfDocument = fn1(
+  spec("registrationOfDocument", "文書から、公開クライアントの登録内容を作る"),
+  param("document", ClientDocument),
+  ClientRegistration,
+  (document) =>
+    ClientRegistration.make({
+      applicationType: some(documentApplicationType.call(document)),
+      redirectUris: document.get("redirectUris"),
+      authentication: ClientAuthentication.of("NoAuthentication"),
+    }),
+);
+
+export const acceptedRegistration = fn1(
+  spec("acceptedRegistration", "登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す"),
+  param("registration", ClientRegistration),
+  resultOf(ClientRegistration, DocumentFailure),
+  (registration) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/client-document/registration",
+          title: "文書から作った登録内容は、登録時の規則に適合する",
+          basis: [
+            partial(rq.cimdRedirectRegistration, "文書が redirect_uri を1つ以上持つことだけを扱う。認可リクエストで登録を求めることは、認可の操作につなぐ変更で扱う。"),
+            byDecision(dec.documentCheckOrder),
+          ],
+        },
+        registrationFindings.call(registration).get("violations").size().eq(int(0)),
+      ),
+      ok(registration, DocumentFailure),
+      err(ClientRegistration, DocumentFailure.of("RegistrationRejected", registrationFindings.call(registration).get("violations"))),
+    ),
+);
+
+export const documentRegistration = fn2(
+  spec(
+    "documentRegistration",
+    "取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない",
+  ),
+  param("client", ClientId),
+  param("response", DocumentResponse),
+  resultOf(ClientRegistration, DocumentFailure),
+  (client, response) =>
+    matchResult(readDocument.call(response), {
+      Ok: arm("document", (document) =>
+        matchOption(documentFailureOf.call(client, document), {
+          Some: arm("failure", (failure) => err(ClientRegistration, failure)),
+          None: () => acceptedRegistration.call(registrationOfDocument.call(document)),
+        })),
+      Err: arm("unusable", (unusable) => err(ClientRegistration, unusable)),
+    }),
+);
+
+export const clientDocumentConsts = [maxDocumentBytes, sharedSecretMethods] as const;
+
+export const clientDocumentFns = [
+  parseClientIdentifier,
+  hasDotSegment,
+  differsFromIssuer,
+  clientIdentifierPartsAllowed,
+  isClientIdentifierUrl,
+  documentReadLimit,
+  readDocument,
+  documentIdentityFailure,
+  documentCredentialFailure,
+  singleAuthMethod,
+  declaredAuthMethods,
+  singleAuthMethodListed,
+  documentAuthenticationFailure,
+  declaredGrantTypes,
+  declaredResponseTypes,
+  supportsDeclaredGrantType,
+  supportsDeclaredResponseType,
+  documentFlowFailure,
+  documentFailureOf,
+  documentApplicationType,
+  registrationOfDocument,
+  acceptedRegistration,
+  documentRegistration,
+] as const;
+
+export const clientDocumentPublicFns = [isClientIdentifierUrl, documentReadLimit, documentRegistration] as const;

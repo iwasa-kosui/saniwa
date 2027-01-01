@@ -19,6 +19,7 @@ import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import { testMeta } from "./fixtures/provenance.ts";
 import { buildHarness, conversionsOf, externTable } from "./support/rust.ts";
 import type { Harness } from "./support/rust.ts";
+import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
@@ -49,7 +50,7 @@ const harnessFor = (name: string, crate: string, m: Module, fns: readonly string
   buildHarness(path.join(workDir, name), crate, conversionsOf(m, { functions: fns, types: typesOf(m), configurable: implementationOptions.configurable }), externTable(m, []));
 
 const samples = 1000;
-const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model)];
+const cases: readonly Case[] = [...casesOf(model, functions, samples), ...scenarioOf(model), ...clientDocumentScenario, ...clientIdentifierVectors];
 const expected = expectedKeys(model, cases);
 const onlyOf = (name: string, keys: readonly string[], all: readonly Case[] = cases): readonly string[] => keys.filter((_, i) => all[i]?.fn === name);
 
@@ -128,6 +129,13 @@ describe("読み込めないトークンの記録", () => {
   it("読み込みに失敗すると、規則は消してよいと答えるため、失敗を覚えた呼び出し側が判定を捨てる", () => {
     expect(judged(tag("Used", "t1"), true, { SANIWA_UNREADABLE: "true" })).toEqual({ error: "読み込みに失敗しました", discarded: true });
     expect(judged(tag("Issued"), true, { SANIWA_UNREADABLE: "true" })).toEqual({ ok: true });
+  });
+});
+
+describe("client_id の URL の判定と、文書の検証", () => {
+  it("境界の入力で、定めた結果を返す", () => {
+    const answered = responseKeys(harness.run(externTable(model, clientDocumentScenario) + requestLines(clientDocumentScenario)));
+    expect(clientDocumentScenario.map((s, i) => [s.label, answered[i]])).toEqual(clientDocumentScenario.map((s) => [s.label, s.expected]));
   });
 });
 
