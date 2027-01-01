@@ -66,6 +66,7 @@ const same = (a: Expr, b: Expr): boolean => JSON.stringify(a) === JSON.stringify
 const operands = (e: Expr, wanted: boolean | undefined): readonly { readonly expr: Expr; readonly wanted: boolean | undefined; readonly sure: boolean }[] => {
   if (e.kind === "not") return [{ expr: e.operand, wanted: wanted === undefined ? undefined : !wanted, sure: true }];
   if (e.kind === "constraint") return [{ expr: e.body, wanted, sure: true }];
+  if (e.kind === "listFilter") return [{ expr: e.list, wanted: undefined, sure: true }];
   if (e.kind !== "binary" || (e.op !== "and" && e.op !== "or" && e.op !== "implies")) {
     return children(e).map((expr) => ({ expr, wanted: undefined, sure: true }));
   }
@@ -412,7 +413,7 @@ export const lowerActions = (m: Module, options: LowerOptions): Result<Lowered, 
       const skippable: { readonly get: Expr; readonly has: Expr; readonly earlier: readonly Expr[] }[] = [];
       const unlisted = (has: Expr, earlier: readonly Expr[] = []): boolean => ![...known, ...found, ...earlier].some((k) => same(k, has));
       const visit = (x: Expr, value: boolean | undefined, sure: boolean, earlier: readonly Expr[]): void => {
-        if (["quantify", "fold", "listFold", "listFilter", "mapBy", "if", "match", "let"].includes(x.kind)) return;
+        if (["quantify", "fold", "listFold", "mapBy", "if", "match", "let"].includes(x.kind)) return;
         const left = x.kind === "binary" && x.op === "and" && value === true ? conjuncts(x.left) : [];
         operands(x, value).forEach((c, i) => visit(c.expr, c.wanted, sure && c.sure, i === 0 ? earlier : [...earlier, ...left]));
         if (x.kind !== "mapGet" || x.map.kind !== "ref" || !stateNames.has(x.map.name)) return;
