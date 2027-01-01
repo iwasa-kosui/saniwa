@@ -22,6 +22,7 @@ import { Ident } from "../src/ir/name.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
+import { seedOf } from "./support/seed.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
 
@@ -70,13 +71,13 @@ const actual = (rt: Runtime, impl: Implementation, name: string, args: readonly 
 };
 
 const samples = 1000;
-const inputsOf = (name: string, index: number, count = samples): readonly (readonly Value[])[] => {
-  const g = generatorOf(model, 1000 + index);
+const inputsOf = (name: string, count = samples): readonly (readonly Value[])[] => {
+  const g = generatorOf(model, seedOf("differential", name));
   const { params } = fnOf(model, name);
   return Array.from({ length: count }, () => g.tuple(params.map((p) => p.ty)));
 };
 const scenario = scenarioOf(model);
-const inputs = new Map(functions.map((name, i) => [name, [...inputsOf(name, i), ...scenario.filter((s) => s.fn === name).map((s) => s.args)]]));
+const inputs = new Map(functions.map((name) => [name, [...inputsOf(name), ...scenario.filter((s) => s.fn === name).map((s) => s.args)]]));
 const results = new Map(functions.map((name) => [name, (inputs.get(name) ?? []).map((args) => actual(runtime, generated, name, args))]));
 
 describe("TypeScript の生成物", () => {

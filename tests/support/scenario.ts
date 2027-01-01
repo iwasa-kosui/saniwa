@@ -1,4 +1,4 @@
-import { evaluateFn, referenceExterns } from "../../src/eval/eval.ts";
+import { evaluateFn, key, referenceExterns } from "../../src/eval/eval.ts";
 import type { Value } from "../../src/eval/eval.ts";
 import { digestOf } from "../../generated/typescript/std.ts";
 import type { Module } from "../../src/ir/ir.ts";
@@ -13,6 +13,11 @@ const some = (v: Value): Value => tag("Some", v);
 const field = (v: Value | undefined, name: string): Value => {
   const found = typeof v === "object" && "kind" in v && v.kind === "record" ? v.fields[name] : undefined;
   if (found === undefined) throw new Error(`フィールド ${name} がありません`);
+  return found;
+};
+const entry = (v: Value, wanted: Value): Value => {
+  const found = typeof v === "object" && "kind" in v && v.kind === "map" ? v.entries.find(([k]) => key(k) === key(wanted))?.[1] : undefined;
+  if (found === undefined) throw new Error(`キー ${key(wanted)} がありません`);
   return found;
 };
 
@@ -61,6 +66,16 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   step("移し先が今の Cookie の値と同じログインは適用しない", "loginAction", { ...login, actor: renewed }, "NotApplicable");
   step("ログインする", "loginAction", login, "Applied");
   step("同じ Cookie の値で呼び直したログインは適用しない", "loginAction", login, "NotApplicable");
+  steps.push({
+    label: "表示したアカウントと異なる対象の同意は受け付けない",
+    fn: "giveConsent",
+    args: [
+      entry(field(state, "requests"), "r1"), own, "a2",
+      record({ accounts: field(state, "accounts"), session: entry(field(state, "sessions"), renewed), consents: field(state, "consents") }),
+      field(state, "clock"),
+    ],
+    expected: "Err",
+  });
   step("同意する", "consentAction", { rid: "r1", actor: renewed, presented: own, account: "a1" }, "Applied");
   step("別のリクエストの Cookie ではコードの発行を完了できない", "completeAction", { rid: "r1", actor: renewed, presented: other, authorizationCode }, "Refused");
   step("コードを発行する", "completeAction", { rid: "r1", actor: renewed, presented: own, authorizationCode }, "Applied");
@@ -73,5 +88,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   step("ログアウトする", "logoutAction", { browser: renewed, account: "a1" }, "Applied");
   step("none を他の値と併用したリクエストは、失敗として記録する", "startRequestAction", { ...start, rid: "r2", raw: "none login", challenge: some(challenge) }, "Applied");
   step("plain の code_challenge_method は、失敗として記録する", "startRequestAction", { ...start, rid: "r3", challenge: some(challenge), challengeMethod: "plain" }, "Applied");
+  step("prompt=create の認可リクエストを始める", "startRequestAction", { ...start, rid: "r5", raw: "create", challenge: some(challenge) }, "Applied");
+  step("新規登録する", "registerAction", { rid: "r5", actor: "b1", presented: own, account: "a2", browserSecret: "browser-2".padEnd(43, "x") }, "Applied");
   return steps;
 };

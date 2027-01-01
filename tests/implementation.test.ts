@@ -18,6 +18,7 @@ import { evaluateExpr, evaluateFn, key, referenceExterns } from "../src/eval/eva
 import type { Value } from "../src/eval/eval.ts";
 import type { ActionDef, ActionStep, Expr, Module } from "../src/ir/ir.ts";
 import { scenarioOf } from "./support/scenario.ts";
+import { seedOf } from "./support/seed.ts";
 import { generatorOf } from "./support/typescript.ts";
 
 const lower = (m: Module, environment: readonly string[] = implementationOptions.environment) => lowerActions(m, { environment });
@@ -97,8 +98,8 @@ const operation = (name: string) => {
   return { action, fn };
 };
 const inputs = new Map(
-  lowered.operations.map((name, i) => {
-    const g = generatorOf(lowered.module, 5000 + i);
+  lowered.operations.map((name) => {
+    const g = generatorOf(lowered.module, seedOf("operation", name));
     const { fn } = operation(name);
     const random = Array.from({ length: samples }, () => g.tuple(fn.params.map((p) => p.ty)));
     return [name as string, [...random, ...scenario.filter((s) => s.fn === name).map((s) => s.args)]] as const;
