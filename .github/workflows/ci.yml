@@ -99,10 +99,6 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - name: Install the Quint evaluator before the tests run in parallel
-        run: |
-          printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
-          pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
       - run: pnpm test browser-tabs.test.ts cookie-fixation.test.ts --no-file-parallelism --maxConcurrency=4
 
   # 必須のチェック名を保つため、分けたジョブの結果をここに集める
