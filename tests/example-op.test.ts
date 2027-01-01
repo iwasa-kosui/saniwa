@@ -369,6 +369,86 @@ describe("続行の確認", () => {
   });
 });
 
+describe("完了の送信の応答", () => {
+  const requestCookiesOf = (browser: Browser) => new Map([...browser.cookies].filter(([name]) => name !== loginCookieName));
+
+  const sameAnswerTo = async (provider: Provider, cookies: ReadonlyMap<string, string>, action: string) => {
+    const [alice, bob] = [...provider.state().session.accounts];
+    const answers = [];
+    for (const body of [`account=${alice}`, `account=${bob}`, "", `account=${alice}&account=${alice}`]) {
+      const init = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: issuer }, body };
+      const response = await createBrowser(provider, cookies).send(action, init);
+      answers.push({ status: response.status, headers: [...response.headers], body: await response.text() });
+    }
+    const [first, ...others] = answers;
+    for (const other of others) expect(other).toEqual(first);
+    return first;
+  };
+
+  const awaitingConsent = async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const owner = createBrowser(provider);
+    const authorization = createAuthorization();
+    const login = await pageOf(await owner.open(authorization.parameters));
+    const consent = await pageOf(await owner.submit(login, "login", { username: "alice", password }));
+    const action = consent.form("consent").action.replace(/consent$/u, "complete");
+    return { provider, owner, authorization, consent, action };
+  };
+
+  const loggedInAsBob = async (provider: Provider) => {
+    const browser = createBrowser(provider);
+    await authorizeWithLogin(browser, createAuthorization(), "bob");
+    return browser.cookies;
+  };
+
+  it.each([
+    ["リクエストの Cookie の値だけを持つ", async (_provider: Provider) => new Map<string, string>()],
+    ["別のアカウントでログイン済みの", loggedInAsBob],
+  ])("対象のアカウントでログインしていない、%sブラウザには、送った値によらず同じ応答を返す", async (_label, loginOf) => {
+    const { provider, owner, authorization, consent, action } = await awaitingConsent();
+    const cookies = new Map([...(await loginOf(provider)), ...requestCookiesOf(owner)]);
+    const before = provider.state();
+    const answer = await sameAnswerTo(provider, cookies, action);
+    expect(answer?.status).toBe(200);
+    expect(answer?.body).toContain("<h1>ログイン</h1>");
+    expect(equals(provider.state(), before)).toBe(true);
+    const tokens = await tokensOf(provider, codeOf(await owner.submit(consent, "consent")), authorization.verifier);
+    expect((await jsonOf(await userInfo(provider, textIn(tokens, "access_token")))).get("preferred_username")).toBe("alice");
+  });
+
+  it("対象のアカウントが決まっていない手続きでも、未ログインのブラウザには、送った値によらず同じ応答を返す", async () => {
+    const provider = createProvider(["alice", "bob"]);
+    const owner = createBrowser(provider);
+    const login = await pageOf(await owner.open(createAuthorization().parameters));
+    const before = provider.state();
+    const answer = await sameAnswerTo(provider, owner.cookies, login.form("login").action.replace(/login$/u, "complete"));
+    expect(answer?.status).toBe(200);
+    expect(answer?.body).toContain("<h1>ログイン</h1>");
+    expect(equals(provider.state(), before)).toBe(true);
+    const consent = await pageOf(await owner.submit(login, "login", { username: "alice", password }));
+    expect(codeOf(await owner.submit(consent, "consent"))).not.toBe("");
+  });
+
+  type Awaiting = Awaited<ReturnType<typeof awaitingConsent>>;
+
+  it.each([
+    ["発行済み", async ({ owner, consent }: Awaiting) => { await owner.submit(consent, "consent"); }, "この手続きは完了しています。"],
+    ["取り消し済み", async ({ owner, consent }: Awaiting) => { await owner.submit(consent, "cancel"); }, "access_denied"],
+    ["期限切れ", async ({ provider }: Awaiting) => { provider.advance(600); }, "手続きが無効か、有効期限が切れています。"],
+  ])("%sの手続きでは、送った値によらず同じ応答を返す", async (_label, finish, expected) => {
+    const procedure = await awaitingConsent();
+    const { provider, owner, action } = procedure;
+    const senders = [new Map(owner.cookies), requestCookiesOf(owner)];
+    await finish(procedure);
+    const before = provider.state();
+    for (const cookies of senders) {
+      const answer = await sameAnswerTo(provider, cookies, action);
+      expect(JSON.stringify(answer)).toContain(expected);
+    }
+    expect(equals(provider.state(), before)).toBe(true);
+  });
+});
+
 describe("ログイン中のアカウントの画面へのリンク", () => {
   const link = '<a href="/account" target="_blank" rel="noopener">ログアウトの画面を新しいタブで開く</a>';
 

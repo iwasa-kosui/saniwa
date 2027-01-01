@@ -115,11 +115,13 @@ export const createBrowserOperations = (rules: Rules, store: Store<ProviderState
       page: store.read((state) => currentIn(state, action).value),
       loginCookie: none(),
     }),
-    complete: (action: BrowserAction, displayed: Option<AccountId>): Operated => {
+    complete: (action: BrowserAction, confirmed: Option<Option<AccountId>>): Operated => {
       const authorizationCode = issue.authorizationCode();
       const page = store.transact((state) => {
-        const target = orElse(mapOption(continuationOf(state, action), ({ account }) => account), () => none<AccountId>());
-        return equals(target, displayed) ? completed(state, action, authorizationCode) : currentIn(state, action);
+        const current = currentIn(state, action);
+        return current.value.kind === "ConfirmContinuation" && !equals(some(current.value.value.account), confirmed)
+          ? current
+          : completed(state, action, authorizationCode);
       });
       return { page, loginCookie: none() };
     },
