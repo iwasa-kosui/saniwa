@@ -36,6 +36,8 @@ export const usesOf = (e: Expr, access: Access): number => {
       return go(e.set) + go(e.init) + 2 * under([e.acc, e.param], e.body);
     case "listFold":
       return go(e.list) + go(e.init) + 2 * under([e.acc, e.param], e.body);
+    case "listFilter":
+      return go(e.list) + 2 * under([e.param], e.body);
     default:
       return children(e).reduce((n, c) => n + go(c), 0);
   }

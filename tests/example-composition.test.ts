@@ -8,10 +8,13 @@ import { signingKeyFrom } from "../examples/typescript-op/host/keys.ts";
 import { systemRandom } from "../examples/typescript-op/host/random.ts";
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import type { OpenStore } from "../examples/typescript-op/store/memory.ts";
+import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
+import type { OpenThrottleStore } from "../examples/typescript-op/store/throttle.ts";
 import { int, none, some } from "../generated/typescript/runtime.ts";
 import { AccountId, ClientId, ClientSecret, IdTokenClaims, Nonce, ServerUri } from "../generated/typescript/session.ts";
 import { claimsIn, clientOrigin, createVisitor, logIn, providerOrigin } from "./support/example-demo.ts";
-import { createAuthorization, pageOf } from "./support/example-op.ts";
+import { createAuthorization, loopback, pageOf } from "./support/example-op.ts";
+import { observeThrottleStore } from "./support/throttle-store.ts";
 
 const rsaJwk = (modulusLength = 2048) => generateKeyPairSync("rsa", { modulusLength }).privateKey.export({ format: "jwk" });
 
@@ -97,7 +100,7 @@ const recording = () => {
 const environment = { clock: () => int(1_800_000_000), random: systemRandom };
 const user = { id: AccountId.from("user-alice"), username: Username.from("alice"), password: Password.from("correct horse battery") };
 
-const compose = async (openProviderStore: OpenStore, openClientStore: OpenStore) => {
+const compose = async (openProviderStore: OpenStore, openClientStore: OpenStore, openThrottleStore: OpenThrottleStore = createMemoryThrottleStore) => {
   const errors: unknown[] = [];
   const reportError = (error: unknown) => errors.push(error);
   const signingKey = loaded(privateJwk);
@@ -115,16 +118,17 @@ const compose = async (openProviderStore: OpenStore, openClientStore: OpenStore)
     clients: [client.registration],
     signingKey,
     openStore: openProviderStore,
+    openThrottleStore,
     reportError,
     ...environment,
   });
   if (provider.kind === "Err") throw new Error(provider.value);
-  const { handler } = provider.value;
+  const handler = (request: Request) => provider.value.handler(request, loopback);
   return { errors, signingKey, handler, client };
 };
 
-const signIn = async (openProviderStore: OpenStore, openClientStore: OpenStore) => {
-  const { errors, signingKey, handler, client } = await compose(openProviderStore, openClientStore);
+const signIn = async (openProviderStore: OpenStore, openClientStore: OpenStore, openThrottleStore?: OpenThrottleStore) => {
+  const { errors, signingKey, handler, client } = await compose(openProviderStore, openClientStore, openThrottleStore);
   const visitor = createVisitor({ provider: handler, client: client.connect(handler) });
   const result = await logIn({ credentials: { username: user.username, password: user.password.reveal() } }, visitor);
   return { errors, signingKey, handler, result };
@@ -136,6 +140,7 @@ const provide = (users: readonly User[], clients: readonly RegisteredClient[] = 
   clients,
   signingKey: loaded(privateJwk),
   openStore: createMemoryStore,
+  openThrottleStore: createMemoryThrottleStore,
   reportError: () => undefined,
   ...environment,
 });
@@ -144,13 +149,15 @@ describe("OpenID Provider とデモ用クライアントの組み立て", () => 
   it("渡した利用者、クライアント、署名の鍵、store を使用してログインを完了する", async () => {
     const providerStore = recording();
     const clientStore = recording();
-    const { errors, signingKey, handler, result } = await signIn(providerStore.openStore, clientStore.openStore);
+    const throttleStore = observeThrottleStore();
+    const { errors, signingKey, handler, result } = await signIn(providerStore.openStore, clientStore.openStore, () => throttleStore.store);
     const keys = await (await handler(new Request(`${providerOrigin}/jwks`))).json();
 
     expect(result.page.title).toBe("ログイン結果");
     expect(keys).toEqual({ keys: [signingKey.publicJwk] });
     expect(providerStore.states.length).toBeGreaterThan(0);
     expect(clientStore.states.length).toBeGreaterThan(0);
+    expect(throttleStore.transacted().length).toBeGreaterThan(0);
     expect(errors).toEqual([]);
   });
 

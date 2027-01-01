@@ -1,0 +1,64 @@
+name: saniwa-conformance
+
+x-service: &service
+  # メモリが不足したとき、ほかの作業のコンテナより先に止めるため
+  oom_score_adj: 1000
+  security_opt:
+    - no-new-privileges:true
+  restart: "no"
+  logging:
+    driver: json-file
+    options:
+      max-size: 500k
+      max-file: "2"
+
+services:
+  mongodb:
+    <<: *service
+    # 6.0.13
+    image: mongo@sha256:b415b12f638e2685d06c58ab7fb5943577c50fadec6d9340ef67d21aeac72070
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    tmpfs:
+      - /data/db:size=512m
+      - /data/configdb
+    mem_limit: &mongodb-memory 1024m
+    memswap_limit: *mongodb-memory
+    cpus: 0.5
+
+  server:
+    <<: *service
+    # release-v5.3.7
+    image: registry.gitlab.com/openid/conformance-suite@sha256:3cd41969bc11b874619c7750988c4ace7ec9d8b9dc985c2533a63aeaf62dd713
+    environment:
+      BASE_URL: https://localhost.emobix.co.uk:8443
+      BASE_MTLS_URL: https://localhost.emobix.co.uk:8444
+      MONGODB_HOST: mongodb
+      SPRING_PROFILES_ACTIVE: dev
+      JAVA_EXTRA_ARGS: "-Xmx768m"
+      # 外部のログインは使わないが、空の値では起動しないため
+      OIDC_GOOGLE_CLIENTID: google-client
+      OIDC_GOOGLE_SECRET: google-secret
+      OIDC_GITLAB_CLIENTID: gitlab-client
+      OIDC_GITLAB_SECRET: gitlab-secret
+    depends_on:
+      - mongodb
+    mem_limit: &server-memory 1536m
+    memswap_limit: *server-memory
+    cpus: 1.0
+
+  nginx:
+    <<: *service
+    # release-v5.3.7
+    image: registry.gitlab.com/openid/conformance-suite/nginx@sha256:5ed95e847cbf0dfc9da729ed220a5a468cdd0798aad3527c888870f8b005822e
+    ports:
+      - "127.0.0.1:8443:8443"
+    networks:
+      default:
+        aliases:
+          # コンテナの中では、このホスト名がループバックに解決され nginx に届かないため
+          - localhost.emobix.co.uk
+    depends_on:
+      - server
+    mem_limit: &nginx-memory 64m
+    memswap_limit: *nginx-memory
+    cpus: 0.25

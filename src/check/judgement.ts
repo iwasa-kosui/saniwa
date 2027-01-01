@@ -18,6 +18,7 @@ const isAtomicJudgement = (e: Expr): boolean => {
     case "binary":
       return atomicOps.has(e.op);
     case "contains":
+    case "listFilter":
       return true;
     case "quantify":
       return e.op !== "mapSet";
@@ -76,6 +77,8 @@ const scopedChildren = (e: Expr, received: Received): readonly Scoped[] => {
       return [here(e.set), here(e.init), { expr: e.body, received: bound(bound(received, e.acc, false), e.param, false) }];
     case "listFold":
       return [here(e.list), here(e.init), { expr: e.body, received: bound(bound(received, e.acc, false), e.param, false) }];
+    case "listFilter":
+      return [here(e.list), { expr: e.body, received: bound(received, e.param, false) }];
     default:
       return children(e).map(here);
   }

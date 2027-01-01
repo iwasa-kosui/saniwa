@@ -44,6 +44,7 @@ export const typesOfExpr = (e: Expr): readonly TypeName[] => {
     case "listLit":
       return typesIn(e.elem);
     case "split":
+    case "join":
       return [e.into];
     case "mapLit":
       return [...typesIn(e.key), ...typesIn(e.value)];
