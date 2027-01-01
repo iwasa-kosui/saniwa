@@ -461,11 +461,11 @@ describe("制約つきの型", () => {
     const state: Value = { kind: "variant", tag: "Issued", payload: "k1" };
     const none: Value = { kind: "variant", tag: "None" };
     const empty: Value = { kind: "set", items: [] };
-    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
+    const req: Value = { kind: "record", fields: { binding: "h1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, redirectUri: "a:", scopes: { kind: "set", items: ["openid"] }, prompts: empty, maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4, state } };
     const pending: Value = { kind: "record", fields: { selected: { kind: "variant", tag: "Some", payload: "a1" }, done: empty, authenticated: none } };
     const ctx: Value = {
       kind: "record",
-      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", scope: "openid" } }] } },
+      fields: { accounts: empty, session: { kind: "map", entries: [["a1", 0]] }, consents: { kind: "set", items: [{ kind: "record", fields: { account: "a1", client: "c1", source: { kind: "variant", tag: "Preregistered" }, scope: "openid" } }] } },
     };
     const at = (now: number): string => harnessOf(mode).run([{ fn: "authorize", args: [req, pending, ctx, now] }]);
     expect(at(max - 2)).toContain(`"expiresAt":${max}`);
