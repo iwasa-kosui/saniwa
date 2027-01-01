@@ -5,6 +5,8 @@ import java.util.Objects;
 import saniwa.runtime.ValueSet;
 
 public sealed interface DocumentFailure {
+  record InvalidClientIdentifier() implements DocumentFailure {}
+
   record UnexpectedStatus() implements DocumentFailure {}
 
   record UnreadableDocument() implements DocumentFailure {}

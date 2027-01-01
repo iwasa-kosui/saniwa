@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:5a77591a18b43c8918013bd94905c1592a98416f3b055aac157127bf9e9f7516
-- 要求 293 件、設計判断 121 件、制約 349 件、不変条件 55 件、変異 120 件
+- ハッシュ: sha256:c3435b4d0df729342f8077ddf694a630f75356c14e857bb1f8d381e9ccb64f01
+- 要求 293 件、設計判断 122 件、制約 351 件、不変条件 55 件、変異 120 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -371,6 +371,8 @@
 - 適用する制約:
   - session/client-document/grant-types 文書の grant_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredGrantType]。要求の一部だけを適用する。理由: grant_types の共通部分が空かどうかだけを扱う。
   - session/client-document/response-types 文書の response_types は、OP が対応する値を1つ以上含む [条件、関数 supportsDeclaredResponseType]。要求の一部だけを適用する。理由: response_types の共通部分が空かどうかだけを扱う。
+  - session/client-document/supported-grant-types 文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする [定数、定数 documentGrantTypes]。要求の一部だけを適用する。理由: grant_types の、OP が対応する値だけを決める。
+  - session/client-document/supported-response-types 文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする [定数、定数 documentResponseTypes]。要求の一部だけを適用する。理由: response_types の、OP が対応する値だけを決める。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -700,7 +702,7 @@
 - 条件: 文書の URL か、文書に含まれる URL が、特別用途の IP アドレスに解決するとき
 - 節: 10.7 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
 - 引用: Authorization servers MUST NOT fetch a Client ID Metadata Document URL or any URLs contained within (原文を取得して照合した)
-- 未対応: 制約と不変条件が無い。理由: 外側の層は、名前を解決した後に実際に接続する IP アドレスを調べ、特別用途のアドレスには接続しない。 この処理は外側の層の要求であり、規則では確認していない。
+- 未対応: 制約と不変条件が無い。理由: client_id の URL の判定 (isClientIdentifierUrl) は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレスには接続しない。 この処理は外側の層の要求であり、規則では確認していない。
 - 適用する制約:
   - なし
 - 確認する不変条件:
@@ -745,7 +747,7 @@
 - 節: 10.1 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.1
 - 引用: to its own issuer identifier, or to the identifier of any authorization server (原文を取得して照合した)
 - 適用する制約:
-  - session/client-identifier/not-issuer client_id は、自分の発行者の識別子と異なる [条件、関数 differsFromIssuer]。要求の一部だけを適用する。理由: 自分の発行者の識別子だけを扱う。saniwa は、信頼するほかの認可サーバーとリソースサーバーの識別子を知らない。
+  - session/client-identifier/not-issuer client_id は、自分の発行者の識別子と異なる [条件、関数 differsFromIssuer]。要求の一部だけを適用する。理由: 自分の発行者の識別子だけを扱う。saniwa は、信頼するほかの認可サーバーとリソースサーバーの識別子を知らない。これらと等しい client_id の文書を使わないことは、外側の層の要求であり、規則では確認していない。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -4973,7 +4975,7 @@
 
 ### saniwa/client-document/check-order: 文書の検証は順に行い、最初に見つけた失敗だけを返す
 
-- 理由: documentRegistration は、応答の状態コード、読み取りの可否、client_id、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。応答と client_id を先に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。
+- 理由: documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。
 - 根拠にする制約:
   - session/client-document/check-order 文書の検証は順に行い、最初に見つけた失敗を返す
   - session/client-document/registration 文書から作った登録内容は、登録時の規則に適合する
@@ -5029,9 +5031,20 @@
 
 ### saniwa/client-document/url-check-only: client_id の URL の判定は、登録の有無と設定を見ない
 
-- 理由: isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。
+- 理由: isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。
+- 関係する要求: oauth-cimd/ssrf/special-use-addresses、oauth-cimd/url/confusion
 - 根拠にする制約:
   - session/client-identifier/parts 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/client-document/value-names: 文書の認証の方式、grant_types、response_types の値は、長さと文字の種類を制限せずに受け取る
+
+- 理由: RFC 7591 は、認証の方式の名前に絶対 URI を認め、grant_types の値に URN を挙げる。リクエストとメタデータの値の上限を文書にも使うと、対応しない長い名前が1つあるだけで、none を選べる文書を読み取れなくなる。草案は、対応しない方式が残っていても誤りとしないよう求める。規則は文書の値を等価比較するだけなので、空でない文字列をそのまま受け取る。長さは、文書の大きさの上限 (maxDocumentBytes) が制限する。外側の層が対応しない値を除いて渡す形にはしない。規則は、単数形の方式が複数形に含まれるかと、共有の秘密を使う方式があるかを、文書の値そのもので判定する。
+- 関係する要求: oauth-cimd/client-auth/ignore-unsupported、oauth-cimd/client-auth/method-listed、oauth-cimd/restrictions/shared-secret-methods
+- 根拠にする制約:
+  - session/client-document/supported-grant-types 文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする
+  - session/client-document/supported-response-types 文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする
 - 根拠にする不変条件:
   - なし
 
@@ -6202,7 +6215,7 @@ OP が主体か主体が明示されていない必須の要求のうち、適�
 - oauth-cimd/restrictions/shared-secret-methods: 不変条件が無い。文書の検証 (documentRegistration) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
 - oauth-cimd/server-metadata/support: 制約と不変条件が無い。後の変更で扱う。文書による登録を認可の操作で使えないため、対応していると示さない。メタデータの項目は、認可の操作につなぐ変更で加える。
 - oauth-cimd/ssrf/no-loopback-in-production: 制約と不変条件が無い。外側の層は、ループバックからの取得を許す開発用の例外を、本番の配備で使わない。 この処理は外側の層の要求であり、規則では確認していない。
-- oauth-cimd/ssrf/special-use-addresses: 制約と不変条件が無い。外側の層は、名前を解決した後に実際に接続する IP アドレスを調べ、特別用途のアドレスには接続しない。 この処理は外側の層の要求であり、規則では確認していない。
+- oauth-cimd/ssrf/special-use-addresses: 制約と不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレスには接続しない。 この処理は外側の層の要求であり、規則では確認していない。
 - oauth-cimd/url/https-scheme: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
 - oauth-cimd/url/no-dot-segments: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。
 - oauth-cimd/url/no-fragment: 不変条件が無い。client_id の URL の判定 (isClientIdentifierUrl) で確認する。この規則を認可の操作から呼ばないため、不変条件は無い。認可の操作につなぐ変更で、不変条件を加える。

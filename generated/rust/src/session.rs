@@ -1189,14 +1189,53 @@ pub enum DocumentCredential {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DocumentAuthMethod(String);
+
+impl DocumentAuthMethod {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("DocumentAuthMethod", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DocumentGrantType(String);
+
+impl DocumentGrantType {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("DocumentGrantType", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DocumentResponseType(String);
+
+impl DocumentResponseType {
+    pub fn parse(text: impl Into<String>) -> Result<Self, ParseError> {
+        check_id("DocumentResponseType", text.into()).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientDocument {
     pub client_id: Option<ClientId>,
     pub redirect_uris: Set<RedirectUri>,
     pub application_type: Option<ApplicationType>,
-    pub auth_methods: Option<Set<MetadataValue>>,
-    pub auth_method: Option<MetadataValue>,
-    pub grant_types: Option<Set<GrantTypeParam>>,
-    pub response_types: Option<Set<ResponseTypeParam>>,
+    pub auth_methods: Option<Set<DocumentAuthMethod>>,
+    pub auth_method: Option<DocumentAuthMethod>,
+    pub grant_types: Option<Set<DocumentGrantType>>,
+    pub response_types: Option<Set<DocumentResponseType>>,
     pub credentials: Set<DocumentCredential>,
 }
 
@@ -1208,6 +1247,7 @@ pub struct DocumentResponse {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocumentFailure {
+    InvalidClientIdentifier,
     UnexpectedStatus,
     UnreadableDocument,
     ClientIdMismatch,
@@ -1694,13 +1734,23 @@ pub static MAX_DOCUMENT_BYTES: LazyLock<Int> = LazyLock::new(|| Int::new(5_120))
 
 /// session/client-document/shared-secret-methods: 共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする
 #[doc(alias = "sharedSecretMethods")]
-pub static SHARED_SECRET_METHODS: LazyLock<Set<MetadataValue>> = LazyLock::new(|| {
+pub static SHARED_SECRET_METHODS: LazyLock<Set<DocumentAuthMethod>> = LazyLock::new(|| {
     Set::from([
-        literal(MetadataValue::parse("client_secret_basic")),
-        literal(MetadataValue::parse("client_secret_post")),
-        literal(MetadataValue::parse("client_secret_jwt")),
+        literal(DocumentAuthMethod::parse("client_secret_basic")),
+        literal(DocumentAuthMethod::parse("client_secret_post")),
+        literal(DocumentAuthMethod::parse("client_secret_jwt")),
     ])
 });
+
+/// session/client-document/supported-grant-types: 文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする
+#[doc(alias = "documentGrantTypes")]
+pub static DOCUMENT_GRANT_TYPES: LazyLock<Set<DocumentGrantType>> =
+    LazyLock::new(|| Set::from([literal(DocumentGrantType::parse("authorization_code"))]));
+
+/// session/client-document/supported-response-types: 文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする
+#[doc(alias = "documentResponseTypes")]
+pub static DOCUMENT_RESPONSE_TYPES: LazyLock<Set<DocumentResponseType>> =
+    LazyLock::new(|| Set::from([literal(DocumentResponseType::parse("code"))]));
 
 /// 配備ごとに実装を渡す外部関数
 pub trait Externs {
@@ -4382,7 +4432,7 @@ impl<E: Externs> Rules<E> {
             && self.differs_from_issuer(parts)
     }
 
-    /// client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない
+    /// client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
     #[doc(alias = "isClientIdentifierUrl")]
     pub fn is_client_identifier_url(&self, client: &ClientId) -> bool {
         match self.parse_client_identifier(client) {
@@ -4450,7 +4500,7 @@ impl<E: Externs> Rules<E> {
 
     /// 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す
     #[doc(alias = "singleAuthMethod")]
-    pub fn single_auth_method(&self, document: &ClientDocument) -> Set<MetadataValue> {
+    pub fn single_auth_method(&self, document: &ClientDocument) -> Set<DocumentAuthMethod> {
         match &document.auth_method {
             Some(method) => {
                 // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
@@ -4462,7 +4512,7 @@ impl<E: Externs> Rules<E> {
 
     /// 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
     #[doc(alias = "declaredAuthMethods")]
-    pub fn declared_auth_methods(&self, document: &ClientDocument) -> Set<MetadataValue> {
+    pub fn declared_auth_methods(&self, document: &ClientDocument) -> Set<DocumentAuthMethod> {
         match &document.auth_methods {
             Some(methods) => {
                 // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
@@ -4471,7 +4521,7 @@ impl<E: Externs> Rules<E> {
             None => {
                 // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
                 if document.auth_method.is_none() {
-                    Set::from([literal(MetadataValue::parse("none"))])
+                    Set::from([literal(DocumentAuthMethod::parse("none"))])
                 } else {
                     self.single_auth_method(document)
                 }
@@ -4500,7 +4550,7 @@ impl<E: Externs> Rules<E> {
         }
         if self.single_auth_method_listed(document) {
             // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
-            if self.declared_auth_methods(document).contains(&literal(MetadataValue::parse("none"))) {
+            if self.declared_auth_methods(document).contains(&literal(DocumentAuthMethod::parse("none"))) {
                 None
             } else {
                 Some(DocumentFailure::NoSupportedMethod)
@@ -4512,24 +4562,24 @@ impl<E: Externs> Rules<E> {
 
     /// 文書の grant_types を返す。項目が無ければ authorization_code だけとする
     #[doc(alias = "declaredGrantTypes")]
-    pub fn declared_grant_types(&self, document: &ClientDocument) -> Set<GrantTypeParam> {
+    pub fn declared_grant_types(&self, document: &ClientDocument) -> Set<DocumentGrantType> {
         match &document.grant_types {
             Some(declared) => declared.clone(),
             None => {
                 // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
-                Set::from([literal(GrantTypeParam::parse("authorization_code"))])
+                Set::from([literal(DocumentGrantType::parse("authorization_code"))])
             }
         }
     }
 
     /// 文書の response_types を返す。項目が無ければ code だけとする
     #[doc(alias = "declaredResponseTypes")]
-    pub fn declared_response_types(&self, document: &ClientDocument) -> Set<ResponseTypeParam> {
+    pub fn declared_response_types(&self, document: &ClientDocument) -> Set<DocumentResponseType> {
         match &document.response_types {
             Some(declared) => declared.clone(),
             None => {
                 // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
-                Set::from([literal(ResponseTypeParam::parse("code"))])
+                Set::from([literal(DocumentResponseType::parse("code"))])
             }
         }
     }
@@ -4538,7 +4588,7 @@ impl<E: Externs> Rules<E> {
     #[doc(alias = "supportsDeclaredGrantType")]
     pub fn supports_declared_grant_type(&self, document: &ClientDocument) -> bool {
         // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
-        self.declared_grant_types(document).iter().any(|grant_type| SUPPORTED_GRANT_TYPES.contains(grant_type))
+        self.declared_grant_types(document).iter().any(|grant_type| DOCUMENT_GRANT_TYPES.contains(grant_type))
     }
 
     /// 文書の response_types に、OP が対応する値があるか判定する
@@ -4547,7 +4597,7 @@ impl<E: Externs> Rules<E> {
         // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
         self.declared_response_types(document)
             .iter()
-            .any(|response_type| SUPPORTED_RESPONSE_TYPES.contains(response_type))
+            .any(|response_type| DOCUMENT_RESPONSE_TYPES.contains(response_type))
     }
 
     /// 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
@@ -4626,19 +4676,23 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
+    /// 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
     #[doc(alias = "documentRegistration")]
     pub fn document_registration(
         &self,
         client: &ClientId,
         response: &DocumentResponse,
     ) -> Result<ClientRegistration, DocumentFailure> {
-        match self.read_document(response) {
-            Ok(document) => match self.document_failure_of(client, &document) {
-                Some(failure) => Err(failure),
-                None => self.accepted_registration(&self.registration_of_document(&document)),
-            },
-            Err(unusable) => Err(unusable),
+        if self.is_client_identifier_url(client) {
+            match self.read_document(response) {
+                Ok(document) => match self.document_failure_of(client, &document) {
+                    Some(failure) => Err(failure),
+                    None => self.accepted_registration(&self.registration_of_document(&document)),
+                },
+                Err(unusable) => Err(unusable),
+            }
+        } else {
+            Err(DocumentFailure::InvalidClientIdentifier)
         }
     }
 

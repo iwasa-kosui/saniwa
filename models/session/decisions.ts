@@ -87,13 +87,18 @@ import {
   rfc9700InjectionLimit,
   rfc9700StolenCode,
   rfc9700MinimumPrivilege,
+  cimdAuthIgnoreUnsupported,
+  cimdAuthMethodListed,
   cimdAuthSelectSupported,
   cimdAuthUnsupported,
   cimdDocumentFetchedUrl,
+  cimdIdentifierConfusion,
   cimdNoRedirectFollowing,
   cimdOtherStatus,
+  cimdSharedSecretMethodsAny,
   cimdSizeLimit,
   cimdSizeRecommended,
+  cimdSpecialUseAddresses,
   cimdUrlNoDotSegments,
   dcrApplicationTypeDefault,
   rfc7591UnknownIgnored,
@@ -801,7 +806,8 @@ export const clientIdentifierIsNotEnough = defineDecision({
   id: "saniwa/client-document/url-check-only",
   title: "client_id の URL の判定は、登録の有無と設定を見ない",
   reason:
-    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。",
+    "isClientIdentifierUrl は、client_id の文字列だけを判定する。事前に登録したクライアントも https の URL を client_id に使えるため、URL として正しいことは、文書を取得してよいことを意味しない。取得してよいかの判定は、認可の操作につなぐ変更で加える。この規則は通信も名前の解決もしないため、ホストが特別用途の IP アドレスを指すかを判定しない。ホストが IP アドレスの client_id も拒否しない。草案は、IP アドレスのホストを禁じていない。この規則は、saniwa が知らない、信頼するほかの認可サーバーとリソースサーバーの識別子とも比べない。この2つの確認は、外側の層が行う。",
+  relates: [cimdSpecialUseAddresses, cimdIdentifierConfusion],
 });
 
 export const documentGivenByHost = defineDecision({
@@ -816,7 +822,15 @@ export const documentCheckOrder = defineDecision({
   id: "saniwa/client-document/check-order",
   title: "文書の検証は順に行い、最初に見つけた失敗だけを返す",
   reason:
-    "documentRegistration は、応答の状態コード、読み取りの可否、client_id、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。応答と client_id を先に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+    "documentRegistration は、client_id が文書の URL として正しいか、応答の状態コード、読み取りの可否、文書の client_id との一致、秘密と鍵、認証の方式、グラントと応答の種類、登録時の規則の順に調べる。草案は順序を定めない。client_id の URL を最初に調べるのは、文書の URL になりえない client_id に、文書の内容によらず登録内容を返さないためである。外側の層が isClientIdentifierUrl を呼ばずに文書を取得しても、規則が拒否する。応答と文書の client_id を次に調べるのは、別の URL の文書の内容を理由として返さないためである。失敗の理由は、ログと、クライアントの開発者の調査に使う。組み込むアプリケーションは、失敗の理由を利用者の画面に表示しない。",
+});
+
+export const documentValueNames = defineDecision({
+  id: "saniwa/client-document/value-names",
+  title: "文書の認証の方式、grant_types、response_types の値は、長さと文字の種類を制限せずに受け取る",
+  reason:
+    "RFC 7591 は、認証の方式の名前に絶対 URI を認め、grant_types の値に URN を挙げる。リクエストとメタデータの値の上限を文書にも使うと、対応しない長い名前が1つあるだけで、none を選べる文書を読み取れなくなる。草案は、対応しない方式が残っていても誤りとしないよう求める。規則は文書の値を等価比較するだけなので、空でない文字列をそのまま受け取る。長さは、文書の大きさの上限 (maxDocumentBytes) が制限する。外側の層が対応しない値を除いて渡す形にはしない。規則は、単数形の方式が複数形に含まれるかと、共有の秘密を使う方式があるかを、文書の値そのもので判定する。",
+  relates: [cimdAuthIgnoreUnsupported, cimdAuthMethodListed, cimdSharedSecretMethodsAny],
 });
 
 export const documentPublicClientOnly = defineDecision({
@@ -1100,6 +1114,7 @@ export const decisions = [
   clientIdentifierIsNotEnough,
   documentGivenByHost,
   documentCheckOrder,
+  documentValueNames,
   documentPublicClientOnly,
   documentApplicationTypeInferred,
   documentSizeBytes,

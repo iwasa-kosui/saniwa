@@ -2581,14 +2581,68 @@ func (v DocumentCredential) WriteKey(key *value.Key) {
 	}
 }
 
+type DocumentAuthMethod struct{ text value.Text }
+
+// ParseDocumentAuthMethod は、制約に反する文字列をエラーにする。
+func ParseDocumentAuthMethod(input string) (DocumentAuthMethod, error) {
+	parsed, err := value.ParseText("DocumentAuthMethod", input, value.NonEmpty)
+	return DocumentAuthMethod{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v DocumentAuthMethod) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v DocumentAuthMethod) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+type DocumentGrantType struct{ text value.Text }
+
+// ParseDocumentGrantType は、制約に反する文字列をエラーにする。
+func ParseDocumentGrantType(input string) (DocumentGrantType, error) {
+	parsed, err := value.ParseText("DocumentGrantType", input, value.NonEmpty)
+	return DocumentGrantType{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v DocumentGrantType) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v DocumentGrantType) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
+type DocumentResponseType struct{ text value.Text }
+
+// ParseDocumentResponseType は、制約に反する文字列をエラーにする。
+func ParseDocumentResponseType(input string) (DocumentResponseType, error) {
+	parsed, err := value.ParseText("DocumentResponseType", input, value.NonEmpty)
+	return DocumentResponseType{parsed}, err
+}
+
+// String は、文字列を取り出す。
+func (v DocumentResponseType) String() string {
+	return v.text.String()
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v DocumentResponseType) WriteKey(key *value.Key) {
+	v.text.WriteKey(key)
+}
+
 type ClientDocument struct {
 	ClientId        value.Option[ClientId]
 	RedirectUris    value.Set[RedirectUri]
 	ApplicationType value.Option[ApplicationType]
-	AuthMethods     value.Option[value.Set[MetadataValue]]
-	AuthMethod      value.Option[MetadataValue]
-	GrantTypes      value.Option[value.Set[GrantTypeParam]]
-	ResponseTypes   value.Option[value.Set[ResponseTypeParam]]
+	AuthMethods     value.Option[value.Set[DocumentAuthMethod]]
+	AuthMethod      value.Option[DocumentAuthMethod]
+	GrantTypes      value.Option[value.Set[DocumentGrantType]]
+	ResponseTypes   value.Option[value.Set[DocumentResponseType]]
 	Credentials     value.Set[DocumentCredential]
 }
 
@@ -2616,10 +2670,20 @@ func (r DocumentResponse) WriteKey(key *value.Key) {
 	key.Fields(r.Status, r.Document)
 }
 
-// DocumentFailure は、DocumentFailureUnexpectedStatus、DocumentFailureUnreadableDocument、DocumentFailureClientIdMismatch、DocumentFailureSharedSecretIncluded、DocumentFailurePrivateKeyIncluded、DocumentFailureBothKeySourcesIncluded、DocumentFailureSharedSecretMethod、DocumentFailureMethodNotListed、DocumentFailureNoSupportedMethod、DocumentFailureNoSupportedGrantType、DocumentFailureNoSupportedResponseType、DocumentFailureRegistrationRejected のどれかである。
+// DocumentFailure は、DocumentFailureInvalidClientIdentifier、DocumentFailureUnexpectedStatus、DocumentFailureUnreadableDocument、DocumentFailureClientIdMismatch、DocumentFailureSharedSecretIncluded、DocumentFailurePrivateKeyIncluded、DocumentFailureBothKeySourcesIncluded、DocumentFailureSharedSecretMethod、DocumentFailureMethodNotListed、DocumentFailureNoSupportedMethod、DocumentFailureNoSupportedGrantType、DocumentFailureNoSupportedResponseType、DocumentFailureRegistrationRejected のどれかである。
 type DocumentFailure interface {
 	value.Keyed
 	isDocumentFailure()
+}
+
+// DocumentFailureInvalidClientIdentifier は、DocumentFailure の構成子である。
+type DocumentFailureInvalidClientIdentifier struct{}
+
+func (DocumentFailureInvalidClientIdentifier) isDocumentFailure() {}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (DocumentFailureInvalidClientIdentifier) WriteKey(key *value.Key) {
+	key.Variant("InvalidClientIdentifier")
 }
 
 // DocumentFailureUnexpectedStatus は、DocumentFailure の構成子である。
@@ -3678,12 +3742,26 @@ func MaxDocumentBytes() value.Int {
 }
 
 var sharedSecretMethods = value.SetOf(
-	value.Must(ParseMetadataValue("client_secret_basic")),
-	value.Must(ParseMetadataValue("client_secret_post")),
-	value.Must(ParseMetadataValue("client_secret_jwt")),
+	value.Must(ParseDocumentAuthMethod("client_secret_basic")),
+	value.Must(ParseDocumentAuthMethod("client_secret_post")),
+	value.Must(ParseDocumentAuthMethod("client_secret_jwt")),
 )
 
 // session/client-document/shared-secret-methods: 共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする
-func SharedSecretMethods() value.Set[MetadataValue] {
+func SharedSecretMethods() value.Set[DocumentAuthMethod] {
 	return sharedSecretMethods
+}
+
+var documentGrantTypes = value.SetOf(value.Must(ParseDocumentGrantType("authorization_code")))
+
+// session/client-document/supported-grant-types: 文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする
+func DocumentGrantTypes() value.Set[DocumentGrantType] {
+	return documentGrantTypes
+}
+
+var documentResponseTypes = value.SetOf(value.Must(ParseDocumentResponseType("code")))
+
+// session/client-document/supported-response-types: 文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする
+func DocumentResponseTypes() value.Set[DocumentResponseType] {
+	return documentResponseTypes
 }

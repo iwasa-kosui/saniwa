@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as session from "../generated/typescript/session.ts";
 import { clientIdentifierTable, pathRepresentatives } from "../models/session/abstractions.ts";
 import { clientDocumentNotApplied, clientDocumentUnaddressed } from "../models/session/client-document-coverage.ts";
 import { clientDocumentRequirements } from "../models/session/client-document-requirements.ts";
@@ -51,6 +52,61 @@ describe("発行者の識別子との比較", () => {
       expect(run(m, "isClientIdentifierUrl", [other]), other).toBe(true);
     }
     expect(run(sessionModule, "isClientIdentifierUrl", ["https://op.example/tenant"])).toBe(true);
+  });
+
+  it("発行者の識別子と等しい client_id には、文書が正しくても登録内容を返さない", () => {
+    const client = "https://op.example/tenant";
+    const none: Value = { kind: "variant", tag: "None" };
+    const some = (payload: Value): Value => ({ kind: "variant", tag: "Some", payload });
+    const set = (...items: readonly Value[]): Value => ({ kind: "set", items });
+    const document: Value = {
+      kind: "record",
+      fields: {
+        clientId: some(client), redirectUris: set("https://client.example/callback"), applicationType: none, authMethods: none, authMethod: none, grantTypes: none, responseTypes: none, credentials: set(),
+      },
+    };
+    const args: readonly Value[] = [client, { kind: "record", fields: { status: 200, document: some(document) } }];
+    expect(key(run(withIssuer(client), "documentRegistration", args))).toBe("Err(InvalidClientIdentifier)");
+    expect(key(run(sessionModule, "documentRegistration", args))).toMatch(/^Ok\(/u);
+  });
+});
+
+describe("文書から読む値の型", () => {
+  const parsers: Readonly<Record<string, unknown>> = session;
+  const accepts = (type: string, value: string): boolean => {
+    const parser = parsers[type];
+    if (typeof parser !== "object" || parser === null || !("parse" in parser) || typeof parser.parse !== "function") throw new Error(`${type} に parse がありません`);
+    return parser.parse(value).kind === "Ok";
+  };
+  const typeOf = (field: string): string => {
+    const document = sessionModule.types.find((t) => t.name === "ClientDocument");
+    const ty = document?.kind === "record" ? document.fields.find((f) => f.name === field)?.ty : undefined;
+    const inner = ty?.kind === "option" ? ty.inner : ty;
+    const elem = inner?.kind === "set" ? inner.elem : inner;
+    if (elem?.kind !== "named") throw new Error(`項目 ${field} の型がありません`);
+    return elem.name;
+  };
+
+  it.each(["authMethods", "authMethod", "grantTypes", "responseTypes"])("%s は、文書の上限に収まる長さの値と、ASCII でない値を受け取れる", (field) => {
+    for (const value of ["none", `https://names.example/${"a".repeat(64)}`, "a".repeat(5120), "https://例え.example/方式"]) {
+      expect(accepts(typeOf(field), value), `${typeOf(field)} ${value.length}文字`).toBe(true);
+    }
+  });
+
+  it("文書で対応する値は、リクエストで対応する値と同じである", () => {
+    const literals = (name: string): readonly string[] => {
+      const value = sessionModule.consts.find((c) => c.name === name)?.value;
+      if (value?.kind !== "setLit") throw new Error(`定数 ${name} が集合ではありません`);
+      return value.items.map((x) => (x.kind === "strLit" || x.kind === "idLit" ? x.value : ""));
+    };
+    expect(literals("documentGrantTypes")).toEqual(literals("supportedGrantTypes"));
+    expect(literals("documentResponseTypes")).toEqual(literals("supportedResponseTypes"));
+  });
+
+  it("リクエストとメタデータの値の上限は、変えない", () => {
+    for (const [type, limit] of [["MetadataValue", 64], ["GrantTypeParam", 256], ["ResponseTypeParam", 64]] as const) {
+      expect([accepts(type, "a".repeat(limit)), accepts(type, "a".repeat(limit + 1))], type).toEqual([true, false]);
+    }
   });
 });
 

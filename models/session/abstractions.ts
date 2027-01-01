@@ -181,7 +181,6 @@ export const metadataRepresentatives = [
   ["metadata_rs256","RS256"],
   ["metadata_client_secret_basic","client_secret_basic"],
   ["metadata_client_secret_post","client_secret_post"],
-  ["metadata_client_secret_jwt","client_secret_jwt"],
   ["metadata_none","none"],
   ["metadata_login","login"],
   ["metadata_consent","consent"],

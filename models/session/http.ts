@@ -64,7 +64,9 @@ export const bearer = constant("bearer", HeaderValue, HeaderValue.lit("Bearer"),
   title: "アクセストークンの種類を Bearer とする",
   basis: [applies(rq.coreTokenTypeBearer)],
 });
-export const supportedGrantTypes = constant("supportedGrantTypes", setOf(GrantTypeParam), setLit(GrantTypeParam, GrantTypeParam.lit("authorization_code")), {
+export const supportedGrantTypeNames = ["authorization_code"] as const;
+
+export const supportedGrantTypes = constant("supportedGrantTypes", setOf(GrantTypeParam), setLit(GrantTypeParam, ...supportedGrantTypeNames.map((v) => GrantTypeParam.lit(v))), {
   id: "session/support/grant-types",
   title: "対応する grant_type を authorization_code だけとする",
   basis: [applies(rq.rfcUnsupportedGrantType), byDecision(dec.metadataByRule)],

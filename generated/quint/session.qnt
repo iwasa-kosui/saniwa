@@ -113,9 +113,12 @@ module session {
   type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
   type RegistrationFindings = { violations: Set[RegistrationRule], warnings: Set[RegistrationRule], unevaluated: Set[RegistrationRule] }
   type DocumentCredential = | DocumentCredential_ClientSecret | DocumentCredential_ClientSecretExpiresAt | DocumentCredential_PrivateKey | DocumentCredential_Jwks | DocumentCredential_JwksUri
-  type ClientDocument = { clientId: Option_ClientId, redirectUris: Set[RedirectUri], applicationType: Option_ApplicationType, authMethods: Option_Set_MetadataValue, authMethod: Option_MetadataValue, grantTypes: Option_Set_GrantTypeParam, responseTypes: Option_Set_ResponseTypeParam, credentials: Set[DocumentCredential] }
+  type DocumentAuthMethod = str
+  type DocumentGrantType = str
+  type DocumentResponseType = str
+  type ClientDocument = { clientId: Option_ClientId, redirectUris: Set[RedirectUri], applicationType: Option_ApplicationType, authMethods: Option_Set_DocumentAuthMethod, authMethod: Option_DocumentAuthMethod, grantTypes: Option_Set_DocumentGrantType, responseTypes: Option_Set_DocumentResponseType, credentials: Set[DocumentCredential] }
   type DocumentResponse = { status: int, document: Option_ClientDocument }
-  type DocumentFailure = | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
+  type DocumentFailure = | DocumentFailure_InvalidClientIdentifier | DocumentFailure_UnexpectedStatus | DocumentFailure_UnreadableDocument | DocumentFailure_ClientIdMismatch | DocumentFailure_SharedSecretIncluded | DocumentFailure_PrivateKeyIncluded | DocumentFailure_BothKeySourcesIncluded | DocumentFailure_SharedSecretMethod | DocumentFailure_MethodNotListed | DocumentFailure_NoSupportedMethod | DocumentFailure_NoSupportedGrantType | DocumentFailure_NoSupportedResponseType | DocumentFailure_RegistrationRejected(Set[RegistrationRule])
   type TabId = str
   type AuthorizationQuery = { client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, nonce: Option_Nonce, clientState: Option_ClientState, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool }
   type TabScreen = { request: RequestId, page: InteractionPage }
@@ -139,12 +142,12 @@ module session {
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
+  type Option_DocumentAuthMethod = | Option_DocumentAuthMethod_Some(DocumentAuthMethod) | Option_DocumentAuthMethod_None
   type Option_DocumentFailure = | Option_DocumentFailure_Some(DocumentFailure) | Option_DocumentFailure_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
   type Option_ExchangeError = | Option_ExchangeError_Some(ExchangeError) | Option_ExchangeError_None
   type Option_HeaderValue = | Option_HeaderValue_Some(HeaderValue) | Option_HeaderValue_None
   type Option_Int = | Option_Int_Some(int) | Option_Int_None
-  type Option_MetadataValue = | Option_MetadataValue_Some(MetadataValue) | Option_MetadataValue_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_Nonce = | Option_Nonce_Some(Nonce) | Option_Nonce_None
   type Option_PresentedClient = | Option_PresentedClient_Some(PresentedClient) | Option_PresentedClient_None
@@ -154,9 +157,9 @@ module session {
   type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
   type Option_RequestCookie = | Option_RequestCookie_Some(RequestCookie) | Option_RequestCookie_None
   type Option_RequestSecret = | Option_RequestSecret_Some(RequestSecret) | Option_RequestSecret_None
-  type Option_Set_GrantTypeParam = | Option_Set_GrantTypeParam_Some(Set[GrantTypeParam]) | Option_Set_GrantTypeParam_None
-  type Option_Set_MetadataValue = | Option_Set_MetadataValue_Some(Set[MetadataValue]) | Option_Set_MetadataValue_None
-  type Option_Set_ResponseTypeParam = | Option_Set_ResponseTypeParam_Some(Set[ResponseTypeParam]) | Option_Set_ResponseTypeParam_None
+  type Option_Set_DocumentAuthMethod = | Option_Set_DocumentAuthMethod_Some(Set[DocumentAuthMethod]) | Option_Set_DocumentAuthMethod_None
+  type Option_Set_DocumentGrantType = | Option_Set_DocumentGrantType_Some(Set[DocumentGrantType]) | Option_Set_DocumentGrantType_None
+  type Option_Set_DocumentResponseType = | Option_Set_DocumentResponseType_Some(Set[DocumentResponseType]) | Option_Set_DocumentResponseType_None
   type Option_Token = | Option_Token_Some(Token) | Option_Token_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriPort = | Option_UriPort_Some(UriPort) | Option_UriPort_None
@@ -207,7 +210,9 @@ module session {
   pure val requestObjectSupported: bool = false
   pure val endpoints: Endpoints = { authorization: "server_authorize", token: "server_token", userInfo: "server_userinfo", jwks: "server_jwks" }
   pure val maxDocumentBytes: int = 5120
-  pure val sharedSecretMethods: Set[MetadataValue] = Set("metadata_client_secret_basic", "metadata_client_secret_post", "metadata_client_secret_jwt")
+  pure val sharedSecretMethods: Set[DocumentAuthMethod] = Set("client_secret_basic", "client_secret_post", "client_secret_jwt")
+  pure val documentGrantTypes: Set[DocumentGrantType] = Set("authorization_code")
+  pure val documentResponseTypes: Set[DocumentResponseType] = Set("code")
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2", "b3", "b4", "b5", "b6")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2", "cx", "c3", "c4")
@@ -1636,7 +1641,7 @@ module session {
   //   出典: oauth-cimd/url/no-fragment OAuth Client ID Metadata Document 3 (MUST NOT)
   pure def clientIdentifierPartsAllowed(parts: UriParts): bool = (((((((parts.scheme == "scheme_https") and (parts.userinfo == Option_UriUserinfo_None)) and not(Set("path_none", "path_root").contains(parts.path))) and not(hasDotSegment(parts.path))) and (parts.query == Option_UriQuery_None)) and (parts.fragment == Option_UriFragment_None)) and differsFromIssuer(parts))
   
-  // client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない
+  // client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない
   // 制約 session/client-identifier/parts: 解釈できた client_id は、部品ごとの条件で判定する。ポートの有無と値は条件にしない
   //   出典: oauth-cimd/url/port-allowed OAuth Client ID Metadata Document 3 (MAY)
   //   出典: saniwa/client-document/url-check-only 設計判断
@@ -1684,9 +1689,9 @@ module session {
   // 制約 session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
   //   出典: oauth-cimd/restrictions/shared-secret-methods OAuth Client ID Metadata Document 4.1 (語なし)
   //   出典: oauth-cimd/client-auth/method-listed OAuth Client ID Metadata Document 5 (MUST)
-  pure def singleAuthMethod(document: ClientDocument): Set[MetadataValue] = match document.authMethod {
-    | Option_MetadataValue_Some(method) => Set(method)
-    | Option_MetadataValue_None => Set()
+  pure def singleAuthMethod(document: ClientDocument): Set[DocumentAuthMethod] = match document.authMethod {
+    | Option_DocumentAuthMethod_Some(method) => Set(method)
+    | Option_DocumentAuthMethod_None => Set()
   }
   
   // 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする
@@ -1695,17 +1700,17 @@ module session {
   // 制約 session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
   //   出典: oauth-cimd/client-auth/none-assumed OAuth Client ID Metadata Document 5 (MUST)
   //   出典: oauth-cimd/client-auth/no-registration-default OAuth Client ID Metadata Document 5 (MUST NOT)
-  pure def declaredAuthMethods(document: ClientDocument): Set[MetadataValue] = match document.authMethods {
-    | Option_Set_MetadataValue_Some(methods) => methods
-    | Option_Set_MetadataValue_None => if ((document.authMethod == Option_MetadataValue_None)) Set("metadata_none") else singleAuthMethod(document)
+  pure def declaredAuthMethods(document: ClientDocument): Set[DocumentAuthMethod] = match document.authMethods {
+    | Option_Set_DocumentAuthMethod_Some(methods) => methods
+    | Option_Set_DocumentAuthMethod_None => if ((document.authMethod == Option_DocumentAuthMethod_None)) Set("none") else singleAuthMethod(document)
   }
   
   // 認証の方式を示す項目が2つともあるとき、token_endpoint_auth_method の値が token_endpoint_auth_methods_supported に含まれるか判定する
   // 制約 session/client-document/auth-method-listed: 認証の方式を示す項目が2つともあれば、token_endpoint_auth_method の値は token_endpoint_auth_methods_supported に含まれる
   //   出典: oauth-cimd/client-auth/method-listed OAuth Client ID Metadata Document 5 (MUST)
   pure def singleAuthMethodListed(document: ClientDocument): bool = match document.authMethods {
-    | Option_Set_MetadataValue_Some(methods) => singleAuthMethod(document).forall(method => methods.contains(method))
-    | Option_Set_MetadataValue_None => true
+    | Option_Set_DocumentAuthMethod_Some(methods) => singleAuthMethod(document).forall(method => methods.contains(method))
+    | Option_Set_DocumentAuthMethod_None => true
   }
   
   // 文書が共有の秘密を使う認証の方式を宣言するか、2つの項目が食い違うか、none を選べなければ、失敗の理由を返す
@@ -1716,35 +1721,35 @@ module session {
   //   出典: oauth-cimd/client-auth/ignore-unsupported OAuth Client ID Metadata Document 5 (SHOULD NOT)
   //   出典: oauth-cimd/client-auth/abort-unsupported OAuth Client ID Metadata Document 5 (MUST)
   //   出典: saniwa/client-document/public-client-only 設計判断
-  pure def documentAuthenticationFailure(document: ClientDocument): Option_DocumentFailure = if (sharedSecretMethods.exists(method => declaredAuthMethods(document).union(singleAuthMethod(document)).contains(method))) Option_DocumentFailure_Some(DocumentFailure_SharedSecretMethod) else if (singleAuthMethodListed(document)) if (declaredAuthMethods(document).contains("metadata_none")) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_NoSupportedMethod) else Option_DocumentFailure_Some(DocumentFailure_MethodNotListed)
+  pure def documentAuthenticationFailure(document: ClientDocument): Option_DocumentFailure = if (sharedSecretMethods.exists(method => declaredAuthMethods(document).union(singleAuthMethod(document)).contains(method))) Option_DocumentFailure_Some(DocumentFailure_SharedSecretMethod) else if (singleAuthMethodListed(document)) if (declaredAuthMethods(document).contains("none")) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_NoSupportedMethod) else Option_DocumentFailure_Some(DocumentFailure_MethodNotListed)
   
   // 文書の grant_types を返す。項目が無ければ authorization_code だけとする
   // 制約 session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
   //   出典: rfc7591/metadata/grant-types-default RFC 7591 2 (語なし)
-  pure def declaredGrantTypes(document: ClientDocument): Set[GrantTypeParam] = match document.grantTypes {
-    | Option_Set_GrantTypeParam_Some(declared) => declared
-    | Option_Set_GrantTypeParam_None => Set("grant_type_code")
+  pure def declaredGrantTypes(document: ClientDocument): Set[DocumentGrantType] = match document.grantTypes {
+    | Option_Set_DocumentGrantType_Some(declared) => declared
+    | Option_Set_DocumentGrantType_None => Set("authorization_code")
   }
   
   // 文書の response_types を返す。項目が無ければ code だけとする
   // 制約 session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
   //   出典: rfc7591/metadata/response-types-default RFC 7591 2 (語なし)
-  pure def declaredResponseTypes(document: ClientDocument): Set[ResponseTypeParam] = match document.responseTypes {
-    | Option_Set_ResponseTypeParam_Some(declared) => declared
-    | Option_Set_ResponseTypeParam_None => Set("response_type_code")
+  pure def declaredResponseTypes(document: ClientDocument): Set[DocumentResponseType] = match document.responseTypes {
+    | Option_Set_DocumentResponseType_Some(declared) => declared
+    | Option_Set_DocumentResponseType_None => Set("code")
   }
   
   // 文書の grant_types に、OP が対応する値があるか判定する
   // 制約 session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
   //   出典: oauth-cimd/discovery/intersection OAuth Client ID Metadata Document 6 (MUST)
   //   出典: oauth-cimd/discovery/empty-intersection OAuth Client ID Metadata Document 6 (MUST)
-  pure def supportsDeclaredGrantType(document: ClientDocument): bool = declaredGrantTypes(document).exists(grantType => supportedGrantTypes.contains(grantType))
+  pure def supportsDeclaredGrantType(document: ClientDocument): bool = declaredGrantTypes(document).exists(grantType => documentGrantTypes.contains(grantType))
   
   // 文書の response_types に、OP が対応する値があるか判定する
   // 制約 session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
   //   出典: oauth-cimd/discovery/intersection OAuth Client ID Metadata Document 6 (MUST)
   //   出典: oauth-cimd/discovery/empty-intersection OAuth Client ID Metadata Document 6 (MUST)
-  pure def supportsDeclaredResponseType(document: ClientDocument): bool = declaredResponseTypes(document).exists(responseType => supportedResponseTypes.contains(responseType))
+  pure def supportsDeclaredResponseType(document: ClientDocument): bool = declaredResponseTypes(document).exists(responseType => documentResponseTypes.contains(responseType))
   
   // 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す
   pure def documentFlowFailure(document: ClientDocument): Option_DocumentFailure = if (supportsDeclaredGrantType(document)) if (supportsDeclaredResponseType(document)) Option_DocumentFailure_None else Option_DocumentFailure_Some(DocumentFailure_NoSupportedResponseType) else Option_DocumentFailure_Some(DocumentFailure_NoSupportedGrantType)
@@ -1780,14 +1785,14 @@ module session {
   //   出典: saniwa/client-document/check-order 設計判断
   pure def acceptedRegistration(registration: ClientRegistration): Result_ClientRegistration_DocumentFailure = if ((registrationFindings(registration).violations.size() == 0)) Result_ClientRegistration_DocumentFailure_Ok(registration) else Result_ClientRegistration_DocumentFailure_Err(DocumentFailure_RegistrationRejected(registrationFindings(registration).violations))
   
-  // 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
-  pure def documentRegistration(client: ClientId, response: DocumentResponse): Result_ClientRegistration_DocumentFailure = match readDocument(response) {
+  // 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない
+  pure def documentRegistration(client: ClientId, response: DocumentResponse): Result_ClientRegistration_DocumentFailure = if (isClientIdentifierUrl(client)) match readDocument(response) {
     | Result_ClientDocument_DocumentFailure_Ok(document) => match documentFailureOf(client, document) {
         | Option_DocumentFailure_Some(failure) => Result_ClientRegistration_DocumentFailure_Err(failure)
         | Option_DocumentFailure_None => acceptedRegistration(registrationOfDocument(document))
       }
     | Result_ClientDocument_DocumentFailure_Err(unusable) => Result_ClientRegistration_DocumentFailure_Err(unusable)
-  }
+  } else Result_ClientRegistration_DocumentFailure_Err(DocumentFailure_InvalidClientIdentifier)
   
   var accounts: Set[AccountId]
   var sessions: (BrowserId -> (AccountId -> int))

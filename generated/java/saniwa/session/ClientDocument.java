@@ -9,10 +9,10 @@ public record ClientDocument(
   Option<ClientId> clientId,
   ValueSet<RedirectUri> redirectUris,
   Option<ApplicationType> applicationType,
-  Option<ValueSet<MetadataValue>> authMethods,
-  Option<MetadataValue> authMethod,
-  Option<ValueSet<GrantTypeParam>> grantTypes,
-  Option<ValueSet<ResponseTypeParam>> responseTypes,
+  Option<ValueSet<DocumentAuthMethod>> authMethods,
+  Option<DocumentAuthMethod> authMethod,
+  Option<ValueSet<DocumentGrantType>> grantTypes,
+  Option<ValueSet<DocumentResponseType>> responseTypes,
   ValueSet<DocumentCredential> credentials
 ) {
   public ClientDocument {
@@ -65,7 +65,7 @@ public record ClientDocument(
     );
   }
 
-  public ClientDocument withAuthMethods(Option<ValueSet<MetadataValue>> authMethods) {
+  public ClientDocument withAuthMethods(Option<ValueSet<DocumentAuthMethod>> authMethods) {
     return new ClientDocument(
       clientId,
       redirectUris,
@@ -78,7 +78,7 @@ public record ClientDocument(
     );
   }
 
-  public ClientDocument withAuthMethod(Option<MetadataValue> authMethod) {
+  public ClientDocument withAuthMethod(Option<DocumentAuthMethod> authMethod) {
     return new ClientDocument(
       clientId,
       redirectUris,
@@ -91,7 +91,7 @@ public record ClientDocument(
     );
   }
 
-  public ClientDocument withGrantTypes(Option<ValueSet<GrantTypeParam>> grantTypes) {
+  public ClientDocument withGrantTypes(Option<ValueSet<DocumentGrantType>> grantTypes) {
     return new ClientDocument(
       clientId,
       redirectUris,
@@ -104,7 +104,7 @@ public record ClientDocument(
     );
   }
 
-  public ClientDocument withResponseTypes(Option<ValueSet<ResponseTypeParam>> responseTypes) {
+  public ClientDocument withResponseTypes(Option<ValueSet<DocumentResponseType>> responseTypes) {
     return new ClientDocument(
       clientId,
       redirectUris,

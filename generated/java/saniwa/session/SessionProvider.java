@@ -133,12 +133,20 @@ public final class SessionProvider {
     5120L;
 
   /** session/client-document/shared-secret-methods: 共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする */
-  public static final ValueSet<MetadataValue> SHARED_SECRET_METHODS =
+  public static final ValueSet<DocumentAuthMethod> SHARED_SECRET_METHODS =
     ValueSet.of(
-      MetadataValue.of("client_secret_basic"),
-      MetadataValue.of("client_secret_post"),
-      MetadataValue.of("client_secret_jwt")
+      DocumentAuthMethod.of("client_secret_basic"),
+      DocumentAuthMethod.of("client_secret_post"),
+      DocumentAuthMethod.of("client_secret_jwt")
     );
+
+  /** session/client-document/supported-grant-types: 文書の grant_types のうち対応する値は、トークンエンドポイントが対応する grant_type と同じとする */
+  public static final ValueSet<DocumentGrantType> DOCUMENT_GRANT_TYPES =
+    ValueSet.of(DocumentGrantType.of("authorization_code"));
+
+  /** session/client-document/supported-response-types: 文書の response_types のうち対応する値は、認可リクエストで対応する response_type と同じとする */
+  public static final ValueSet<DocumentResponseType> DOCUMENT_RESPONSE_TYPES =
+    ValueSet.of(DocumentResponseType.of("code"));
 
   private final Externs externs;
   private final Config config;
@@ -2371,7 +2379,7 @@ public final class SessionProvider {
       && differsFromIssuer(parts);
   }
 
-  /** client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない */
+  /** client_id が、クライアントのメタデータ文書の URL として正しいか判定する。外側の層は、リクエストの client_id を正規化せずに渡す。この規則は、client_id が登録済みかどうかと、文書による登録を使う設定かどうかを判定しない。このため、外側の層は、この規則の結果だけで文書を取得しない。この規則は、ホストが IP アドレスの client_id も正しいと判定する。外側の層は、名前を解決した後に実際に接続するアドレスを確認し、特別用途の IP アドレス (RFC 6890) には接続しない。ホストが IP アドレスの client_id でも、同じ確認を行う。この規則は、client_id を saniwa 自身の発行者の識別子とだけ比べる。外側の層は、信頼するほかの認可サーバーかリソースサーバーの識別子と、文字列として等しい client_id の文書を使わない */
   public boolean isClientIdentifierUrl(ClientId client) {
     Valid.all(client);
     return switch (parseClientIdentifier(client)) {
@@ -2431,7 +2439,7 @@ public final class SessionProvider {
   }
 
   /** 文書の token_endpoint_auth_method の値を集合にする。項目が無ければ空集合を返す */
-  public ValueSet<MetadataValue> singleAuthMethod(ClientDocument document) {
+  public ValueSet<DocumentAuthMethod> singleAuthMethod(ClientDocument document) {
     Valid.all(document);
     return switch (document.authMethod()) {
       // session/client-document/single-auth-method: token_endpoint_auth_method があれば、その値を、宣言した認証の方式として扱う
@@ -2441,15 +2449,15 @@ public final class SessionProvider {
   }
 
   /** 認証の方式を選ぶ候補を返す。token_endpoint_auth_methods_supported があればその値、無ければ token_endpoint_auth_method の値、どちらも無ければ none とする */
-  public ValueSet<MetadataValue> declaredAuthMethods(ClientDocument document) {
+  public ValueSet<DocumentAuthMethod> declaredAuthMethods(ClientDocument document) {
     Valid.all(document);
     return switch (document.authMethods()) {
       // session/client-document/auth-methods-listed: token_endpoint_auth_methods_supported があれば、その値を候補とする
       case Option.Some(var methods) -> methods;
       case Option.None() -> {
         // session/client-document/auth-method-absent: 認証の方式を示す項目がどちらも無ければ、none だけを候補とする
-        if (document.authMethod().equals(Option.<MetadataValue>none())) {
-          yield ValueSet.of(MetadataValue.of("none"));
+        if (document.authMethod().equals(Option.<DocumentAuthMethod>none())) {
+          yield ValueSet.of(DocumentAuthMethod.of("none"));
         }
         yield singleAuthMethod(document);
       }
@@ -2477,7 +2485,7 @@ public final class SessionProvider {
     }
     if (singleAuthMethodListed(document)) {
       // session/client-document/none-selectable: 文書の認証の方式の候補に none がある。ほかの方式があっても誤りとしない
-      if (declaredAuthMethods(document).contains(MetadataValue.of("none"))) {
+      if (declaredAuthMethods(document).contains(DocumentAuthMethod.of("none"))) {
         return Option.none();
       }
       return Option.some(new DocumentFailure.NoSupportedMethod());
@@ -2486,22 +2494,22 @@ public final class SessionProvider {
   }
 
   /** 文書の grant_types を返す。項目が無ければ authorization_code だけとする */
-  public ValueSet<GrantTypeParam> declaredGrantTypes(ClientDocument document) {
+  public ValueSet<DocumentGrantType> declaredGrantTypes(ClientDocument document) {
     Valid.all(document);
     return switch (document.grantTypes()) {
       case Option.Some(var declared) -> declared;
       // session/client-document/grant-types-default: 文書に grant_types が無ければ、authorization_code だけを使うものとする
-      case Option.None() -> ValueSet.of(GrantTypeParam.of("authorization_code"));
+      case Option.None() -> ValueSet.of(DocumentGrantType.of("authorization_code"));
     };
   }
 
   /** 文書の response_types を返す。項目が無ければ code だけとする */
-  public ValueSet<ResponseTypeParam> declaredResponseTypes(ClientDocument document) {
+  public ValueSet<DocumentResponseType> declaredResponseTypes(ClientDocument document) {
     Valid.all(document);
     return switch (document.responseTypes()) {
       case Option.Some(var declared) -> declared;
       // session/client-document/response-types-default: 文書に response_types が無ければ、code だけを使うものとする
-      case Option.None() -> ValueSet.of(ResponseTypeParam.of("code"));
+      case Option.None() -> ValueSet.of(DocumentResponseType.of("code"));
     };
   }
 
@@ -2509,14 +2517,14 @@ public final class SessionProvider {
   public boolean supportsDeclaredGrantType(ClientDocument document) {
     Valid.all(document);
     // session/client-document/grant-types: 文書の grant_types は、OP が対応する値を1つ以上含む
-    return declaredGrantTypes(document).anyMatch(grantType -> SUPPORTED_GRANT_TYPES.contains(grantType));
+    return declaredGrantTypes(document).anyMatch(grantType -> DOCUMENT_GRANT_TYPES.contains(grantType));
   }
 
   /** 文書の response_types に、OP が対応する値があるか判定する */
   public boolean supportsDeclaredResponseType(ClientDocument document) {
     Valid.all(document);
     // session/client-document/response-types: 文書の response_types は、OP が対応する値を1つ以上含む
-    return declaredResponseTypes(document).anyMatch(responseType -> SUPPORTED_RESPONSE_TYPES.contains(responseType));
+    return declaredResponseTypes(document).anyMatch(responseType -> DOCUMENT_RESPONSE_TYPES.contains(responseType));
   }
 
   /** 文書の grant_types か response_types に、OP が対応する値が1つも無ければ、失敗の理由を返す */
@@ -2584,16 +2592,19 @@ public final class SessionProvider {
     return Result.err(new DocumentFailure.RegistrationRejected(registrationFindings(registration).violations()));
   }
 
-  /** 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない */
+  /** 取得したクライアントのメタデータ文書を検証し、登録内容を返す。client には、リクエストの client_id を渡す。client が isClientIdentifierUrl の条件を満たさなければ、文書の内容によらず失敗を返す。外側の層は、client_id の文字列を変えずに取得先の URL とし、リダイレクトを追従せず、受け取った状態コードを status に渡す。外側の層は、本文を JSON のオブジェクトとして読めないか、本文が documentReadLimit を超えるか、ClientDocument に写す項目の型か形式が合わなければ、document に None を渡す。形式に合わない項目を、項目が無いものとして渡してはならない。認証の方式、grant_types、response_types の値は、OP が対応しない値、長い値、ASCII でない値も、除かずにそのまま渡す。空の文字列は値の名前にならないため、形式に合わない値とする。文書に無い項目は、None か空集合で渡す。credentials には、文書にある client_secret、client_secret_expires_at、jwks、jwks_uri を、値によらずすべて入れ、jwks の鍵が秘密鍵か共通鍵の成分を含めば PrivateKey も入れる。応答を受け取れなかったときは、この規則を呼ばない。失敗の理由は、ログと調査に使い、利用者の画面に表示しない */
   public Result<ClientRegistration, DocumentFailure> documentRegistration(ClientId client, DocumentResponse response) {
     Valid.all(client, response);
-    return switch (readDocument(response)) {
-      case Result.Ok(var document) -> switch (documentFailureOf(client, document)) {
-        case Option.Some(var failure) -> Result.err(failure);
-        case Option.None() -> acceptedRegistration(registrationOfDocument(document));
+    if (isClientIdentifierUrl(client)) {
+      return switch (readDocument(response)) {
+        case Result.Ok(var document) -> switch (documentFailureOf(client, document)) {
+          case Option.Some(var failure) -> Result.err(failure);
+          case Option.None() -> acceptedRegistration(registrationOfDocument(document));
+        };
+        case Result.Err(var unusable) -> Result.err(unusable);
       };
-      case Result.Err(var unusable) -> Result.err(unusable);
-    };
+    }
+    return Result.err(new DocumentFailure.InvalidClientIdentifier());
   }
 
   /** startRequestAction の後の状態で、ブラウザに返す応答を決める */

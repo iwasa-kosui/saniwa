@@ -357,20 +357,24 @@ export const registrationKit = defineRuleKit(
 );
 
 export const DocumentCredential = defineEnum("DocumentCredential", ["ClientSecret", "ClientSecretExpiresAt", "PrivateKey", "Jwks", "JwksUri"]);
+export const DocumentAuthMethod = defineId("DocumentAuthMethod");
+export const DocumentGrantType = defineId("DocumentGrantType");
+export const DocumentResponseType = defineId("DocumentResponseType");
 export const ClientDocument = defineRecord("ClientDocument", {
   clientId: optionOf(ClientId),
   redirectUris: setOf(RedirectUri),
   applicationType: optionOf(ApplicationType),
-  authMethods: optionOf(setOf(MetadataValue)),
-  authMethod: optionOf(MetadataValue),
-  grantTypes: optionOf(setOf(GrantTypeParam)),
-  responseTypes: optionOf(setOf(ResponseTypeParam)),
+  authMethods: optionOf(setOf(DocumentAuthMethod)),
+  authMethod: optionOf(DocumentAuthMethod),
+  grantTypes: optionOf(setOf(DocumentGrantType)),
+  responseTypes: optionOf(setOf(DocumentResponseType)),
   credentials: setOf(DocumentCredential),
 });
 export const DocumentResponse = defineRecord("DocumentResponse", { status: intT, document: optionOf(ClientDocument) });
 export const DocumentFailure = defineSum(
   "DocumentFailure",
   {
+    InvalidClientIdentifier: unitT,
     UnexpectedStatus: unitT,
     UnreadableDocument: unitT,
     ClientIdMismatch: unitT,
@@ -646,5 +650,5 @@ export const allTypes = [
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
   AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
-  PathSegment, DocumentCredential, ClientDocument, DocumentResponse, DocumentFailure,
+  PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
 ] as const;

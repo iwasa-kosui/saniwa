@@ -17,6 +17,13 @@ const client = "https://client.example/client.json";
 const withPort = "https://client.example:443/client.json";
 const callback = "https://client.example/callback";
 const loopback = "http://127.0.0.1:8080/callback";
+const longName = `https://names.example/${"a".repeat(4000)}`;
+const unusualNames = [
+  ["64文字を超える", `https://names.example/${"a".repeat(64)}`],
+  ["256文字を超える", `https://names.example/${"a".repeat(256)}`],
+  ["文書の上限に近い長さの", longName],
+  ["ASCII でない", "https://例え.example/方式"],
+] as const;
 
 const step = (label: string, fn: string, args: readonly Value[], expected: Value): ClientDocumentStep => ({ label, fn, args, expected: key(expected) });
 
@@ -48,6 +55,7 @@ const rejectedUrls: readonly (readonly [string, string])[] = [
   ["ホストの末尾がドット", "https://client.example./client.json"],
   ["ホストが無い", "https:///client.json"],
   ["パスが無い", "https://client.example"],
+  ["発行者の識別子と等しい", "https://op.example"],
   ["パスが / だけ", "https://client.example/"],
   ["ポートの後のパスが / だけ", "https://client.example:8443/"],
   ["クエリを含む", "https://client.example/client.json?a=1"],
@@ -93,6 +101,30 @@ const rejectedBy = (...rules: readonly string[]): Value => tag("Err", tag("Regis
 
 const check = (label: string, changed: Changed, expected: Value, status = 200): ClientDocumentStep => step(label, "documentRegistration", [client, responseOf(changed, status)], expected);
 const accepted = registered("Web", callback);
+
+const withClient = (url: string, changed: Changed, status = 200): readonly Value[] => [url, responseOf({ clientId: some(url), ...changed }, status)];
+
+const invalidClientSteps: readonly ClientDocumentStep[] = rejectedUrls.map(([what, url]) =>
+  step(`${what} client_id には、文書が正しくても登録内容を返さない: ${url}`, "documentRegistration", withClient(url, {}), failure("InvalidClientIdentifier")));
+
+const unusualNameSteps: readonly ClientDocumentStep[] = [
+  ...unusualNames.flatMap(([what, name]) => [
+    check(`none と、${what}方式の名前を宣言した文書は、受け入れる`, { authMethods: methods("none", name) }, accepted),
+    check(`${what}方式の名前だけを複数形で宣言した文書は、対応する方式が無いものとする`, { authMethods: methods(name) }, failure("NoSupportedMethod")),
+    check(`${what}方式の名前だけを単数形で宣言した文書は、対応する方式が無いものとする`, { authMethod: some(name) }, failure("NoSupportedMethod")),
+    check(`単数形の、${what}方式の名前が複数形にあれば、誤りとしない`, { authMethods: methods("none", name), authMethod: some(name) }, accepted),
+    check(`単数形の、${what}方式の名前が複数形に無ければ、受け入れない`, { authMethods: methods("none"), authMethod: some(name) }, failure("MethodNotListed")),
+    check(`対応する grant_type と、${what}値を挙げた文書は、受け入れる`, { grantTypes: methods("authorization_code", name) }, accepted),
+    check(`${what} grant_type だけを挙げた文書は、対応する値が無いものとする`, { grantTypes: methods(name) }, failure("NoSupportedGrantType")),
+    check(`対応する response_type と、${what}値を挙げた文書は、受け入れる`, { responseTypes: methods("code", name) }, accepted),
+    check(`${what} response_type だけを挙げた文書は、対応する値が無いものとする`, { responseTypes: methods(name) }, failure("NoSupportedResponseType")),
+    ...["client_secret_basic", "client_secret_post", "client_secret_jwt"].flatMap((method) => [
+      check(`none と ${method} と、${what}方式の名前を宣言した文書は、共有の秘密の失敗を返す`, { authMethods: methods("none", name, method) }, failure("SharedSecretMethod")),
+      check(`複数形に${what}方式の名前があっても、単数形の ${method} は、共有の秘密の失敗を返す`, { authMethods: methods("none", name), authMethod: some(method) }, failure("SharedSecretMethod")),
+    ]),
+  ]),
+  check("最後の1文字だけが違う長い方式の名前は、複数形に含まれる値とみなさない", { authMethods: methods("none", `${longName}a`), authMethod: some(`${longName}b`) }, failure("MethodNotListed")),
+];
 
 const broken: readonly (readonly [string, Changed])[] = [
   ["ClientIdMismatch", { clientId: some(withPort) }],
@@ -166,12 +198,16 @@ const documentSteps: readonly ClientDocumentStep[] = [
 
   ...broken.map(([name], index) => check(`後の段階の誤りが重なっても、先の失敗 ${name} を返す`, laterBroken(index), failure(name))),
   check("後の段階の誤りが重なっても、状態コードの失敗を先に返す", laterBroken(0), failure("UnexpectedStatus"), 404),
+  step("後の段階の誤りと 404 が重なっても、client_id の失敗を先に返す", "documentRegistration", withClient("c1", laterBroken(0), 404), failure("InvalidClientIdentifier")),
+  step("読み取れなかった文書でも、client_id の失敗を先に返す", "documentRegistration", ["http://client.example/client.json", record({ status: 200, document: none })], failure("InvalidClientIdentifier")),
 ];
 
 export const clientDocumentScenario: readonly ClientDocumentStep[] = [
   ...urlSteps,
   step("読み取る文書の上限は、5120バイトとする", "documentReadLimit", [], 5120),
   ...documentSteps,
+  ...invalidClientSteps,
+  ...unusualNameSteps,
   step("状態コードが 200 の応答から、文書を取り出す", "readDocument", [responseOf({})], tag("Ok", record(document))),
   step("状態コードが 404 の応答からは、文書を取り出さない", "readDocument", [responseOf({}, 404)], failure("UnexpectedStatus")),
   step("部品がすべての条件を満たせば、認める", "clientIdentifierPartsAllowed", [record({ ...issuerParts, host: "client.example", path: "/client.json" })], true),
