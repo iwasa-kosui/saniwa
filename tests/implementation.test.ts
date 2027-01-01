@@ -7,7 +7,7 @@ import { AccountId, Authentication, BrowserId, CodeVerifier } from "../models/se
 import { accountIds, browserIds, challengeOf, clock, codeValues, sessions, verifierChoices } from "../models/session/world.ts";
 import { implementationOptions } from "../src/cli/options.ts";
 import { codeIdOf } from "../models/session/confidential-values.ts";
-import { action, arm, assign, bind, bool, guard, ifElse, int, matchOption, pick, setLit, some, steps } from "../src/dsl/core.ts";
+import { action, arm, assign, bind, bool, boolT, guard, ifElse, int, listFilter, listLit, matchOption, pick, setLit, some, steps } from "../src/dsl/core.ts";
 import type { BoolD, SetD, X } from "../src/dsl/core.ts";
 import { emitBlood } from "../src/emit/blood/emit.ts";
 import { emitGo } from "../src/emit/go/emit.ts";
@@ -298,6 +298,7 @@ describe("確認済みのキーで状態の Map を引くアクション", () =>
     ["先の前提条件の and の左の項で確かめた", ({ has, listed, own, other }) => [has.and(own), other.or(listed)], "browserIds"],
     ["先の前提条件の and の右の項で確かめた", ({ has, listed, own, other }) => [own.and(has), other.or(listed)], "browserIds"],
     ["keys().exclude から選んだ", ({ listed, other }) => [other.or(listed)], "keys().exclude"],
+    ["絞り込む一覧の中で引いた", ({ listed }) => [listFilter(listLit(boolT, listed), "held", (held) => held).eq(listLit(boolT, bool(true)))], "browserIds"],
   ])("%s キーは、引けて、アクションと同じ次の状態になる", (_label, conditions, picked) => {
     const m = guardedInTurn(conditions, picked);
     const converted = must(m).module;

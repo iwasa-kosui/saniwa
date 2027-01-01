@@ -349,5 +349,9 @@ export class ValueMap<K, V> {
 export const split = <T extends string>(text: string, separator: string): readonly T[] =>
   text === "" ? [] : (text.split(separator) as readonly string[] as readonly T[]);
 
+export const join = <T extends string>(items: readonly string[], separator: string): T => items.join(separator) as T;
+
+export const filterList = <T>(items: readonly T[], accepts: (item: T) => boolean): readonly T[] => items.filter((item) => accepts(item));
+
 export const foldList = <A, T>(items: readonly T[], init: A, f: (acc: A, item: T) => A): A =>
   items.reduce<A>((acc, item) => f(acc, item), init);

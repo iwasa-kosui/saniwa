@@ -3,6 +3,7 @@ import type { Brand } from "../../generated/typescript/runtime.ts";
 import { create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
+import { BrowserOrigins } from "./browser-origins.ts";
 
 export type Rules = ReturnType<typeof create>;
 
@@ -24,6 +25,7 @@ export type ProviderConfig = {
   readonly clientNames: ValueMap<ClientId, ClientName>;
   readonly requestLifetime: Duration;
   readonly rules: Rules;
+  readonly browserOrigins: BrowserOrigins;
 };
 
 export const createProviderConfig = (issuer: ServerUri, clients: readonly RegisteredClient[]): ProviderConfig => {
@@ -45,5 +47,5 @@ export const createProviderConfig = (issuer: ServerUri, clients: readonly Regist
     registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
     endpoints,
   });
-  return { issuer, baseUrl, endpoints, clientNames: ValueMap.from(clients.map(({ id, name }) => [id, name] as const)), requestLifetime, rules };
+  return { issuer, baseUrl, endpoints, clientNames: ValueMap.from(clients.map(({ id, name }) => [id, name] as const)), requestLifetime, rules, browserOrigins: BrowserOrigins.of(clients.map(({ registration }) => registration), rules.effectiveApplicationType) };
 };

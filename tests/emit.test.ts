@@ -62,6 +62,8 @@ const lineOf = (source: string, prefix: string): string => {
 
 const splitExpr: Expr = { kind: "split", value: ref("x"), separator: " ", into: typeName("Token") };
 const listFoldExpr: Expr = { kind: "listFold", list: splitExpr, init: lit(0), acc: ident("acc"), param: ident("token"), body: ref("acc") };
+const joinExpr: Expr = { kind: "join", list: ref("x"), separator: " ", into: typeName("Token") };
+const listFilterExpr: Expr = { kind: "listFilter", list: ref("x"), param: ident("token"), body: tru };
 const errorsOf = (m: Module): readonly { readonly target: string; readonly reason: string }[] => {
   const r = emitQuint(m);
   return r.ok ? [] : r.error;
@@ -147,6 +149,8 @@ describe("Quint で表せない式の検査", () => {
     ["文字列の分割", splitExpr],
     ["列の畳み込み", listFoldExpr],
     ["列のリテラル", { kind: "listLit", elem: Ty.int, items: [lit(1)] }],
+    ["文字列の連結", joinExpr],
+    ["列の絞り込み", listFilterExpr],
   ];
   const wrap = (e: Expr): Expr => binary("eq", e, lit(0));
 
@@ -227,6 +231,13 @@ describe("Quint で表せない式の検査", () => {
   it("抽象の無い関数の具体定義の分割を検査する", () => {
     const m: Module = { ...empty, fns: [fnOf("f", listFoldExpr)], invariants: [invariantOf(wrap(callOf("f")))] };
     expect(errorsOf(m).map((e) => e.target)).toContain("関数 f");
+  });
+
+  it("抽象の無い関数の列の連結と絞り込みを検査する", () => {
+    for (const [e, reason] of [[joinExpr, "文字列の連結は Quint に直接写せません"], [listFilterExpr, "列の式は Quint に直接写せません"]] as const) {
+      const m: Module = { ...empty, fns: [fnOf("f", e)], invariants: [invariantOf(wrap(callOf("f")))] };
+      expect(errorsOf(m)).toEqual([{ target: "関数 f", reason: expect.stringContaining(reason) }]);
+    }
   });
 
   it("失敗した生成は、到達しないことを示すコメントを含む出力を返さない", () => {

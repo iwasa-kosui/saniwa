@@ -18,6 +18,10 @@ export const describeExpr = (e: Expr): string => {
       return `${describeExpr(e.set)}.mapBy(${e.param}, ${describeExpr(e.body)})`;
     case "mapKeys":
       return `${describeExpr(e.map)}.keys()`;
+    case "join":
+      return `join(${describeExpr(e.list)}, ${JSON.stringify(e.separator)}, ${e.into})`;
+    case "listFilter":
+      return `listFilter(${describeExpr(e.list)}, ${e.param}, ${describeExpr(e.body)})`;
     case "call":
       return `${e.fn}(${e.args.map(describeExpr).join(", ")})`;
     case "bool":

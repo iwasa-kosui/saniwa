@@ -16,6 +16,7 @@ import type { Expr, FnDef, Module, TypeDecl } from "../src/ir/ir.ts";
 import { Ident, TypeName, VariantName } from "../src/ir/name.ts";
 import type { Result } from "../src/result.ts";
 import { buildHarness, constRequest, externRequest, harnessSource, parseRequest, runTool } from "./support/go.ts";
+import { listCases, listFns, listTypes } from "./support/lists.ts";
 import { clientDocumentScenario, clientIdentifierVectors } from "./support/client-document-scenario.ts";
 import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
@@ -351,7 +352,7 @@ describe("合成したモジュールの生成", () => {
   const int = (value: number): Expr => ({ kind: "int", value });
   const ref = (name: string): Expr => ({ kind: "ref", name: ident(name) });
   const bin = (op: Extract<Expr, { readonly kind: "binary" }>["op"], left: Expr, right: Expr): Expr => ({ kind: "binary", op, left, right });
-  const types: readonly TypeDecl[] = sessionModule.types.filter((t) => ["CodeState", "TokenId", "ClientSecret"].includes(t.name));
+  const types: readonly TypeDecl[] = [...sessionModule.types.filter((t) => ["CodeState", "TokenId", "ClientSecret"].includes(t.name)), ...listTypes];
   const stateType = typeName("CodeState");
   const issued = variantName("Issued");
   const usedState = variantName("Used");
@@ -364,6 +365,7 @@ describe("合成したモジュールの生成", () => {
 
   // セッションのモデルに現れない式と、Go だけで問題になる名前と使わない変数を集める
   const fns: readonly FnDef[] = [
+    ...listFns,
     fn("names", [{ name: ident("func"), ty: intTy }, { name: ident("value"), ty: intTy }, { name: ident("p"), ty: intTy }], intTy, {
       kind: "let", name: ident("func"), value: bin("add", ref("func"), ref("value")), body: bin("sub", ref("func"), ref("p")),
     }),
@@ -414,7 +416,7 @@ describe("合成したモジュールの生成", () => {
     const dir = path.join(root, "synthetic");
     // 生成器が作る秘密は1種類なので、異なる秘密の組を足す
     const secrets = ["a".repeat(43), `${"a".repeat(42)}b`, "a".repeat(44)];
-    const requested = [...casesOf(small, r.value.functions, 200), ...secrets.flatMap((x) => secrets.map((y) => ({ fn: "sameSecret", args: [x, y] })))];
+    const requested = [...casesOf(small, r.value.functions, 200), ...listCases, ...secrets.flatMap((x) => secrets.map((y) => ({ fn: "sameSecret", args: [x, y] })))];
     const declared = r.value.files.get("session/types.go") ?? "";
     const binary = buildHarness(dir, r.value.files, harnessSource({ model: small, functions: r.value.functions, configurable: [] }, declared));
     expect(runTool("gofmt", ["-l", "value", "session"], dir)).toBe("");

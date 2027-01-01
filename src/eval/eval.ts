@@ -252,6 +252,18 @@ const evaluate = (m: Module, externs: ExternImplementations, e: Expr, env: Env):
         typeof v === "string"
           ? Result.ok({ kind: "list", items: v === "" ? [] : v.split(e.separator) } satisfies Value)
           : fail("split の対象が文字列ではありません"));
+    case "join":
+      return Result.andThen(go(e.list), (l): Result<Value, EvalError> => {
+        if (typeof l !== "object" || !("kind" in l) || l.kind !== "list") return fail("join の対象が列ではありません");
+        const parts = l.items.filter((x) => typeof x === "string");
+        return parts.length === l.items.length ? Result.ok(parts.join(e.separator)) : fail("join の要素が文字列ではありません");
+      });
+    case "listFilter":
+      return Result.andThen(go(e.list), (l): Result<Value, EvalError> => {
+        if (typeof l !== "object" || !("kind" in l) || l.kind !== "list") return fail("listFilter の対象が列ではありません");
+        const results = Result.collect(l.items.map((item) => go(e.body, new Map([...env, [e.param, item]]))));
+        return Result.map(results, (kept): Value => ({ kind: "list", items: l.items.filter((_, i) => kept[i] === true) }));
+      });
     case "listFold":
       return Result.andThen(go(e.list), (l) => {
         if (typeof l !== "object" || !("kind" in l) || l.kind !== "list") return fail("listFold の対象が列ではありません");
