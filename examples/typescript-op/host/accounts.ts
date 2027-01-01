@@ -1,4 +1,4 @@
-import { bytesType, err, ok, secretType, stringType, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
+import { bytesType, err, none, ok, secretType, some, stringType, ValueMap, ValueSet } from "../../../generated/typescript/runtime.ts";
 import type { Brand, Option, Result, Secret } from "../../../generated/typescript/runtime.ts";
 import type { AccountId } from "../../../generated/typescript/session.ts";
 import { lookup } from "../option.ts";
@@ -32,22 +32,30 @@ export const Account = {
   of: (id: AccountId, username: Username, password: PasswordHash): Account => ({ [account]: true, id, username, password }),
 };
 
-export type AccountConflict = "UsernameTaken" | "IdentifierTaken";
+export type SubjectIdentifier = Brand<string, "SubjectIdentifier">;
+const subjectIdentifier = stringType<SubjectIdentifier>("SubjectIdentifier", { charset: "ascii", minLength: 1, maxLength: 255 });
+
+export type AccountRegistrationFailure = "IdentifierNotAllowed" | "UsernameTaken" | "IdentifierTaken";
 
 const directory: unique symbol = Symbol("AccountDirectory");
 export type AccountDirectory = { readonly [directory]: true; readonly accounts: ValueMap<Username, Account> };
 export const AccountDirectory = {
   empty: (): AccountDirectory => ({ [directory]: true, accounts: ValueMap.of() }),
-  register: (current: AccountDirectory, added: Account): Result<AccountDirectory, AccountConflict> => {
+  register: (current: AccountDirectory, added: Account): Result<AccountDirectory, AccountRegistrationFailure> => {
+    if (subjectIdentifier.parse(added.id).kind === "Err") return err("IdentifierNotAllowed");
     if (current.accounts.has(added.username)) return err("UsernameTaken");
     if (AccountDirectory.ids(current).has(added.id)) return err("IdentifierTaken");
     return ok({ ...current, accounts: current.accounts.put(added.username, added) });
   },
   ids: (current: AccountDirectory): ValueSet<AccountId> => ValueSet.from([...current.accounts].map(([, { id }]) => id)),
   find: (current: AccountDirectory, username: Username): Option<Account> => lookup(current.accounts, username),
-  get: (current: AccountDirectory, id: AccountId): Account => {
+  findById: (current: AccountDirectory, id: AccountId): Option<Account> => {
     const found = [...current.accounts].find(([, registered]) => registered.id === id);
-    if (found === undefined) throw new Error("アカウントの記録がありません");
-    return found[1];
+    return found === undefined ? none() : some(found[1]);
+  },
+  get: (current: AccountDirectory, id: AccountId): Account => {
+    const found = AccountDirectory.findById(current, id);
+    if (found.kind === "None") throw new Error("アカウントの記録がありません");
+    return found.value;
   },
 };

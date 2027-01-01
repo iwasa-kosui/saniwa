@@ -5,14 +5,11 @@ import { parseMembers } from "../examples/typescript-op/host/json.ts";
 import { add, int, none, some } from "../generated/typescript/runtime.ts";
 import { AccountId, ClientId, IdTokenClaims, Nonce, ServerUri } from "../generated/typescript/session.ts";
 import { digestOf } from "../generated/typescript/std.ts";
-import { clientOrigin, createVisitor, logIn, providerOrigin, startDemo } from "./support/example-demo.ts";
+import { claimsIn, clientOrigin, createVisitor, logIn, providerOrigin, startDemo } from "./support/example-demo.ts";
 import type { RunningDemo, Visit, Visitor } from "./support/example-demo.ts";
 import { loginCookieName } from "./support/example-op.ts";
 
 const accountUrl = new URL("/account", providerOrigin);
-
-const claimsIn = ({ page }: Visit): ReadonlyMap<string, string> =>
-  new Map([...page.body.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/gu)].map(([, name = "", value = ""]) => [name, value]));
 
 const replacing = (path: string, replace: (members: Record<string, unknown>) => object) => (send: Send): Send => async (request) => {
   const response = await send(request);

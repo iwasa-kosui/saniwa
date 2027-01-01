@@ -34,6 +34,9 @@ export type RunningDemo = Awaited<ReturnType<typeof startDemo>>;
 
 export type Visit = { readonly url: URL; readonly page: Page; readonly redirects: readonly URL[] };
 
+export const claimsIn = ({ page }: Visit): ReadonlyMap<string, string> =>
+  new Map([...page.body.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/gu)].map(([, name = "", value = ""]) => [name, value]));
+
 type Handlers = Pick<RunningDemo, "provider" | "client">;
 type Origins = { readonly provider: string; readonly client: string };
 

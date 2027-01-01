@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>saniwa ドキュメント</title>
+  <meta name="description" content="saniwa は、OpenID Connect の標準仕様を TypeScript の DSL で記述し、4言語の OpenID Provider のコアロジックを生成するプロジェクトです。">
+  <meta property="og:title" content="saniwa ドキュメント">
+  <meta property="og:description" content="saniwa は、OpenID Connect の標準仕様を TypeScript の DSL で記述し、4言語の OpenID Provider のコアロジックを生成するプロジェクトです。">
+  <meta property="og:url" content="https://saniwa.kosui.me/">
+  <link rel="canonical" href="https://saniwa.kosui.me/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/main.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">本文へ移動</a>
+  <div class="layout">
+    <nav class="toc" aria-label="目次">
+      <details open>
+        <summary>目次</summary>
+        <ol>
+          <li><a href="#overview">概要</a></li>
+          <li><a href="#basics">OpenID Connect の基礎</a></li>
+          <li><a href="#scope">対応状況</a></li>
+          <li><a href="#how">仕組み</a></li>
+          <li><a href="#trace">仕様からコードまで</a></li>
+          <li><a href="#demo">動作例</a></li>
+          <li><a href="#verification">検証</a></li>
+          <li><a href="#embed">組み込み方</a></li>
+          <li><a href="#example">参考実装</a></li>
+        </ol>
+      </details>
+    </nav>
+
+    <main id="main" tabindex="-1">
+      <header class="hero">
+        <h1>saniwa</h1>
+        <p class="lead">saniwa は、TypeScript の DSL で記述した OpenID Connect の標準仕様から OpenID Provider のコアロジックを生成するプロジェクトです。同じ DSL から、モデル検査に使う Quint のモデルも生成します。</p>
+        <p class="note">現在開発中のため、本番環境での利用は想定していません。ソースコードは非公開です。記載内容は2027年1月1日時点のものです。</p>
+        <figure class="pipeline">
+          <div class="pipeline-flow" role="img" aria-label="RFC や OpenID Connect Core などの標準仕様をもとに DSL を書き、DSL から Quint のモデルと、TypeScript・Java・Go・Rust のコードを生成する流れの図">
+            <div class="node">
+              <p class="node-title">標準仕様</p>
+              <p>RFC、OpenID Connect Core など</p>
+            </div>
+            <div class="link"></div>
+            <div class="node node-main">
+              <p class="node-title">DSL</p>
+              <p>型、ルール、状態遷移</p>
+            </div>
+            <div class="link link-plain"></div>
+            <div class="branches">
+              <div class="node">
+                <p class="node-title">Quint のモデル</p>
+                <p>モデル検査で設計の不備を検出</p>
+              </div>
+              <div class="node">
+                <p class="node-title">TypeScript / Java / Go / Rust</p>
+                <p>アプリケーションに組み込み</p>
+              </div>
+            </div>
+          </div>
+          <figcaption>4言語のコードは、Quint を経由せず DSL から直接生成します。</figcaption>
+        </figure>
+      </header>
+
+      <section id="overview">
+        <h2>概要</h2>
+        <p>OpenID Connect は、「Google でログイン」のようなシングルサインオンやソーシャルログインに広く使われている認証の標準仕様です。アカウントを管理し、ユーザーを認証するサーバーを OpenID Provider と呼びます。</p>
+        <p>OpenID Provider の開発では、10本を超える RFC と関連仕様への準拠が求められます。実装の不備は、不正ログインや情報漏洩に直結します。saniwa は、次の3つの課題の解決を目的としています。</p>
+        <h3>仕様と実装のトレーサビリティ</h3>
+        <p>開発が進むと、コードが仕様のどの要件に対応しているのかを追跡しにくくなります。saniwa では、DSL のルールに RFC の該当箇所を紐づけて管理します。実装が漏れている要件は、静的チェックで検出します。</p>
+        <h3>単体テストでは検出できない脆弱性</h3>
+        <p>個々のバリデーションが正しくても、複数タブでの並行操作や攻撃者の介入によって脆弱性が生じることがあります。saniwa では、DSL から生成したモデルでさまざまな操作順序を検証します。</p>
+        <h3>言語間の実装差異</h3>
+        <p>同じ仕様を複数の言語で個別に実装すると、挙動に差異が生じます。saniwa は、共通の DSL から TypeScript、Java、Go、Rust のコードを生成し、挙動を統一します。</p>
+        <dl class="stats">
+          <div><dt>登録済みの仕様の要件</dt><dd>293件</dd></div>
+          <div><dt>独自の設計判断</dt><dd>123件</dd></div>
+          <div><dt>不変条件</dt><dd>56件</dd></div>
+          <div><dt>生成する言語</dt><dd>4</dd></div>
+        </dl>
+      </section>
+
+      <section id="basics">
+        <h2>OpenID Connect の基礎</h2>
+        <p>OpenID Connect では、ログイン機能を利用するアプリケーションを「クライアント」と呼びます。クライアントはユーザーの認証を OpenID Provider に委任し、認証結果を受け取ります。標準的な処理フローは次のとおりです。</p>
+        <figure class="sequence" aria-labelledby="sequence-caption">
+          <figcaption id="sequence-caption">認可コードフロー</figcaption>
+          <div class="parties" aria-hidden="true">
+            <span>ユーザー</span>
+            <span>クライアント</span>
+            <span>OpenID Provider</span>
+          </div>
+          <ol>
+            <li><div class="message span-12"><p class="route">ユーザー → クライアント</p><p>ログインを開始</p></div></li>
+            <li><div class="message span-23"><p class="route">クライアント → OpenID Provider</p><p>認可リクエスト <span class="via">ブラウザ経由</span></p></div></li>
+            <li><div class="message span-13"><p class="route">ユーザー → OpenID Provider</p><p>ログイン、情報提供への同意</p></div></li>
+            <li><div class="message span-23 back"><p class="route">OpenID Provider → クライアント</p><p>認可コード <span class="via">ブラウザ経由</span></p></div></li>
+            <li><div class="message span-23"><p class="route">クライアント → OpenID Provider</p><p>トークンリクエスト <span class="via">直接通信</span></p></div></li>
+            <li><div class="message span-23 back"><p class="route">OpenID Provider → クライアント</p><p>ID Token とアクセストークン <span class="via">直接通信</span></p></div></li>
+          </ol>
+        </figure>
+        <p>認証が完了すると、OpenID Provider はブラウザのリダイレクトを介してクライアントに「認可コード」を渡します。クライアントは認可コードをトークンエンドポイントに送信し、トークンを取得します。</p>
+        <p>発行されるトークンは2種類です。「ID Token」は、ユーザーの識別子や認証日時を含む署名付きのトークンです。「アクセストークン」は、API からユーザー情報を取得する際の認可に使用します。</p>
+        <p>認可コードはブラウザを経由するため、漏洩するリスクがあります。対策として「PKCE」という拡張仕様を使用し、認可リクエストの送信元だけがトークンを取得できるようにします。</p>
+      </section>
+
+      <section id="scope">
+        <h2>対応状況</h2>
+        <h3>対応機能</h3>
+        <ul>
+          <li>認可コードフローと PKCE (S256)</li>
+          <li>ログイン、アカウント登録、アカウント選択、同意</li>
+          <li><code>prompt</code> と <code>max_age</code> による再認証</li>
+          <li>トークンエンドポイントと UserInfo エンドポイント</li>
+          <li>Discovery のメタデータ</li>
+          <li>OpenID Provider 側でのログアウト</li>
+        </ul>
+        <h3>未対応の機能</h3>
+        <ul>
+          <li>リフレッシュトークン</li>
+          <li>クライアントを起点とするログアウト</li>
+          <li>動的クライアント登録</li>
+          <li>Client ID Metadata Document</li>
+        </ul>
+        <p>Client ID Metadata Document は、メタデータのバリデーションのみ実装済みです。認可フローでは利用できません。</p>
+        <h3>生成対象外の機能</h3>
+        <p>saniwa の生成対象は、ビジネスロジックのみです。画面、HTTP サーバー、データの永続化、ID Token の署名は含みません。現在時刻の取得と乱数の生成も、アプリケーション側で実装します。</p>
+        <h3>要件の対応状況</h3>
+        <p>登録済みの要件293件のうち、73件は実装または検証が未完了です。この73件には、TLS や署名など、アプリケーション側で対応する要件も含まれます。また、クライアント側の要件など35件は対象外としています。未完了と対象外の要件は、理由とともに一覧で管理しています。</p>
+        <p>OpenID Foundation の認定は取得していません。</p>
+      </section>
+
+      <section id="how">
+        <h2>仕組み</h2>
+        <h3>DSL の構成</h3>
+        <p>saniwa の DSL は、TypeScript のライブラリとして実装しています。独自の構文がないため、エディタの補完や型チェックをそのまま利用できます。</p>
+        <p>DSL では、データ型、リクエストの可否を判定するルール、ログインやトークン発行に伴う状態遷移を定義します。ルールには、根拠となる仕様の該当箇所の指定が必須です。仕様に規定がない場合は、独自の設計判断として理由を記録します。</p>
+        <h3>生成されるコード</h3>
+        <p>状態遷移は、副作用のない純粋関数として生成されます。現在の状態と入力を引数に取り、次の状態またはエラーを返します。ブラウザからのリクエストを処理する関数は、レスポンスの内容も返します。</p>
+        <figure class="function">
+          <div class="function-flow" role="img" aria-label="現在の状態と入力を状態遷移の関数に渡すと、次の状態、エラー、レスポンスが返る図">
+            <div class="stack">
+              <p class="node">現在の状態</p>
+              <p class="node">入力</p>
+            </div>
+            <div class="link"></div>
+            <p class="node node-main">状態遷移</p>
+            <div class="link"></div>
+            <div class="stack">
+              <p class="node">次の状態</p>
+              <p class="node node-bad">エラー</p>
+              <p class="node">レスポンス</p>
+            </div>
+          </div>
+        </figure>
+        <p>データベースや Web フレームワークに依存しないため、既存のアプリケーションにも組み込めます。サーバーを起動せずに、関数単位でテストできます。</p>
+        <h3>状態遷移の一覧</h3>
+        <ul class="transitions">
+          <li><code>startRequestAction</code> <span>認可リクエストの検証、認可フローの開始</span></li>
+          <li><code>registerAction</code> <span>アカウントの登録</span></li>
+          <li><code>selectAccountAction</code> <span>アカウントの選択</span></li>
+          <li><code>loginAction</code> <span>ログイン</span></li>
+          <li><code>consentAction</code> <span>情報提供への同意</span></li>
+          <li><code>cancelAction</code> <span>認可フローのキャンセル</span></li>
+          <li><code>completeAction</code> <span>認可コードの発行</span></li>
+          <li><code>exchangeAction</code> <span>認可コードとトークンの交換</span></li>
+          <li><code>logoutAction</code> <span>ログアウト</span></li>
+        </ul>
+        <h3>モデル検査での抽象化</h3>
+        <p>SHA-256 のハッシュ計算など、Quint では表現できない処理があります。こうした処理には、モデル検査用に簡略化した定義を DSL に追加します。定義がない場合はコード生成がエラーになるため、検証対象の漏れを防止できます。</p>
+      </section>
+
+      <section id="trace">
+        <h2>仕様からコードまで</h2>
+        <p>「認可コードは1回しか使えない」という要件を例に、仕様の確認からコード生成と検証までの流れを説明します。掲載しているコードは、すべてリポジトリからの抜粋です。</p>
+        <ol class="trace">
+          <li>
+            <h3>仕様の確認</h3>
+            <p>RFC 6749 では、次のように規定されています。</p>
+            <blockquote lang="en" cite="https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2">
+              <p>If an authorization code is used more than once, the authorization server MUST deny the request</p>
+            </blockquote>
+            <p class="source"><a href="https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2">RFC 6749 Section 4.1.2</a></p>
+            <p>同じ認可コードが複数回使用された場合、OpenID Provider はリクエストを拒否する必要があります。</p>
+          </li>
+          <li>
+            <h3>要件の登録</h3>
+            <p>原文、セクション番号、要求レベル (MUST、SHOULD など) を DSL に登録します。</p>
+            <figure class="excerpt"><figcaption>models/session/requirements.ts</figcaption><pre tabindex="0" role="group" aria-label="models/session/requirements.ts の抜粋" data-source="models/session/requirements.ts"><code>export const rfcCodeReuse = defineRequirement({
+  id: "rfc6749/code/reuse-denied",
+  title: "使用済みの認可コードを拒否する",
+  document: rfc6749,
+  section: "4.1.2",
+  url: "https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2",
+  keyword: "MUST",
+  quote: "If an authorization code is used more than once, the authorization server MUST deny the request",
+  quoteVerified: true,
+  subject: "OP",
+  condition: "認可コードが2回以上使われたとき",
+});</code></pre></figure>
+          </li>
+          <li>
+            <h3>ルールの定義</h3>
+            <p>認可コードが使用済みかどうかを判定するルールです。<code>basis</code> に、根拠となる要件を指定しています。</p>
+            <figure class="excerpt"><figcaption>models/session/rules.ts</figcaption><pre tabindex="0" role="group" aria-label="models/session/rules.ts の抜粋" data-source="models/session/rules.ts"><code>export const replayDetected = fn1(
+  spec("replayDetected", "使用済みコードの再提示か判定する"),
+  param("code", Code),
+  boolT,
+  (code) =&gt;
+    constraint(
+      {
+        id: "session/code/replay-denied",
+        title: "使用済みの認可コードの再提示を拒否する",
+        basis: [
+          applies(rq.rfcCodeReuse),
+          applies(rq.coreTokenValidationCodeUnused),
+          partial(rq.rfcExchangeCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+          partial(rq.coreTokenValidationCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+        ],
+      },
+      isUsed.call(code),
+    ),
+);</code></pre></figure>
+          </li>
+          <li>
+            <h3>コードの生成</h3>
+            <p>このルールから、4言語の関数が生成されます。コメントにルールの ID が出力されるため、生成コードから DSL の定義を参照できます。</p>
+            <div class="tabs" data-tabs>
+              <div class="tablist" aria-label="言語" hidden>
+                <button type="button" id="tab-typescript" aria-controls="panel-typescript">TypeScript</button>
+                <button type="button" id="tab-java" aria-controls="panel-java">Java</button>
+                <button type="button" id="tab-go" aria-controls="panel-go">Go</button>
+                <button type="button" id="tab-rust" aria-controls="panel-rust">Rust</button>
+              </div>
+              <div class="tabpanel" id="panel-typescript">
+                <h4>TypeScript</h4>
+                <figure class="excerpt"><figcaption>generated/typescript/session.ts</figcaption><pre tabindex="0" role="group" aria-label="generated/typescript/session.ts の抜粋" data-source="generated/typescript/session.ts"><code>/** 使用済みコードの再提示か判定する */
+const replayDetected = (code: Code): boolean =&gt; {
+  // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+  return isUsed(code);
+};</code></pre></figure>
+              </div>
+              <div class="tabpanel" id="panel-java">
+                <h4>Java</h4>
+                <figure class="excerpt"><figcaption>generated/java/saniwa/session/SessionProvider.java</figcaption><pre tabindex="0" role="group" aria-label="generated/java/saniwa/session/SessionProvider.java の抜粋" data-source="generated/java/saniwa/session/SessionProvider.java"><code>/** 使用済みコードの再提示か判定する */
+public boolean replayDetected(Code code) {
+  Valid.all(code);
+  // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+  return isUsed(code);
+}</code></pre></figure>
+              </div>
+              <div class="tabpanel" id="panel-go">
+                <h4>Go</h4>
+                <figure class="excerpt"><figcaption>generated/go/session/provider.go</figcaption><pre tabindex="0" role="group" aria-label="generated/go/session/provider.go の抜粋" data-source="generated/go/session/provider.go"><code>// ReplayDetected: 使用済みコードの再提示か判定する
+func (p *Provider) ReplayDetected(code Code) bool {
+	// session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+	return p.IsUsed(code)
+}</code></pre></figure>
+              </div>
+              <div class="tabpanel" id="panel-rust">
+                <h4>Rust</h4>
+                <figure class="excerpt"><figcaption>generated/rust/src/session.rs</figcaption><pre tabindex="0" role="group" aria-label="generated/rust/src/session.rs の抜粋" data-source="generated/rust/src/session.rs"><code>/// 使用済みコードの再提示か判定する
+#[doc(alias = "replayDetected")]
+pub fn replay_detected(&amp;self, code: &amp;Code) -&gt; bool {
+    // session/code/replay-denied: 使用済みの認可コードの再提示を拒否する
+    self.is_used(code)
+}</code></pre></figure>
+              </div>
+            </div>
+          </li>
+          <li>
+            <h3>不変条件の定義</h3>
+            <p>ルールとは別に、「1つの認可コードでトークンを発行できるのは1回だけ」という不変条件を定義します。ルールに不備があると、モデル検査でこの不変条件に違反する操作手順が検出されます。</p>
+            <figure class="excerpt"><figcaption>models/session/invariants.ts</figcaption><pre tabindex="0" role="group" aria-label="models/session/invariants.ts の抜粋" data-source="models/session/invariants.ts"><code>export const singleExchange = invariant(
+  "singleExchange",
+  {
+    id: "session/invariant/single-exchange",
+    title: "1つのコードの交換は最大1回成功する",
+    basis: [
+      applies(rq.rfcCodeReuse),
+      applies(rq.coreTokenValidationCodeUnused),
+      partial(rq.rfcExchangeCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+      partial(rq.coreTokenValidationCodeValid, "有効性のうち、使用済みでないことだけを扱う。"),
+    ],
+  },
+  grants.forall("first", (first) =&gt;
+    grants.forall("second", (second) =&gt; first.get("code").eq(second.get("code")).implies(first.get("token").eq(second.get("token"))))),
+);</code></pre></figure>
+            <p>DSL から生成された Quint のコードは次のとおりです。</p>
+            <figure class="excerpt"><figcaption>generated/quint/session.qnt</figcaption><pre tabindex="0" role="group" aria-label="generated/quint/session.qnt の抜粋" data-source="generated/quint/session.qnt"><code>// 制約 session/invariant/single-exchange: 1つのコードの交換は最大1回成功する
+//   出典: rfc6749/code/reuse-denied RFC 6749 4.1.2 (MUST)
+//   出典: oidc-core/token-request/code-unused OpenID Connect Core 1.0 3.1.3.2 (語なし)
+//   出典: rfc6749/token-request/code-valid RFC 6749 4.1.3 (語なし)
+//   出典: oidc-core/token-request/code-valid OpenID Connect Core 1.0 3.1.3.2 (語なし)
+val singleExchange = grants.forall(first =&gt; grants.forall(second =&gt; ((first.code == second.code) implies (first.token == second.token))))</code></pre></figure>
+          </li>
+          <li>
+            <h3>ミューテーションテスト</h3>
+            <p>不変条件の定義が不十分だと、ルールの不備を検出できません。そのため、使用済みの認可コードを許可するルールに意図的に改変して不変条件の違反として検出されることを確認します。</p>
+            <figure class="excerpt"><figcaption>models/session/mutants.ts</figcaption><pre tabindex="0" role="group" aria-label="models/session/mutants.ts の抜粋" data-source="models/session/mutants.ts"><code>stub("allowCodeReuse", "singleExchange", "使用済みコードの再提示を拒否しない", "replayDetected", () =&gt; constantFalse),</code></pre></figure>
+          </li>
+          <li>
+            <h3>トレーサビリティマトリクス</h3>
+            <p>要件ごとに、対応するルール、不変条件、ミューテーションテストの一覧が Markdown で出力されます。</p>
+            <figure class="excerpt"><figcaption>generated/trace/session.md</figcaption><pre tabindex="0" role="group" aria-label="generated/trace/session.md の抜粋" data-source="generated/trace/session.md"><code>#### rfc6749/code/reuse-denied: 使用済みの認可コードを拒否する
+
+- 強さ: MUST (必須)
+- 主体: OP
+- 条件: 認可コードが2回以上使われたとき
+- 節: 4.1.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2
+- 引用: If an authorization code is used more than once, the authorization server MUST deny the request (原文を取得して照合した)
+- 適用する制約:
+  - session/code/replay-denied 使用済みの認可コードの再提示を拒否する [条件、関数 replayDetected]。要求どおりに適用する
+  - session/code/used-state 認可コードの使用済みは、コードの状態から読み取る [条件、関数 isUsed]。要求の一部だけを適用する。理由: 使用済みかの判定だけを扱う。再提示の拒否は replayDetected と exchangeCode が扱う。
+- 確認する不変条件:
+  - session/invariant/single-exchange 1つのコードの交換は最大1回成功する [singleExchange]。要求どおりに適用する
+- 検出する変異:
+  - allowCodeReuse: 使用済みコードの再提示を拒否しない (不変条件 singleExchange)</code></pre></figure>
+          </li>
+        </ol>
+      </section>
+
+      <section id="demo">
+        <h2>動作例</h2>
+        <p>同じ認可コードを2回使用した場合の、認可コードとアクセストークンの状態の変化を示します。</p>
+        <div class="demo" data-demo>
+          <div class="demo-controls" hidden>
+            <button type="button" data-move="-1">前へ</button>
+            <div class="steps">
+              <button type="button" data-step aria-controls="stage-issued">発行直後</button>
+              <button type="button" data-step aria-controls="stage-first">1回目</button>
+              <button type="button" data-step aria-controls="stage-second">2回目</button>
+            </div>
+            <button type="button" data-move="1">次へ</button>
+          </div>
+          <div aria-live="polite">
+            <div class="stage" id="stage-issued">
+              <h3>発行直後</h3>
+              <dl>
+                <div><dt>認可コード</dt><dd><code>Issued</code></dd></div>
+                <div><dt>アクセストークン</dt><dd>なし</dd></div>
+                <div><dt><code>exchangeAction</code> の戻り値</dt><dd>なし</dd></div>
+              </dl>
+              <p>ユーザーのログインと同意が完了し、認可コードが発行された状態です。</p>
+            </div>
+            <div class="stage" id="stage-first">
+              <h3>1回目</h3>
+              <dl>
+                <div><dt>認可コード</dt><dd><code>Used</code></dd></div>
+                <div><dt>アクセストークン</dt><dd><code>Active</code></dd></div>
+                <div><dt><code>exchangeAction</code> の戻り値</dt><dd><code>Applied</code></dd></div>
+              </dl>
+              <p>クライアントが認可コードを送信し、アクセストークンを取得しました。認可コードは使用済みになります。</p>
+            </div>
+            <div class="stage" id="stage-second">
+              <h3>2回目</h3>
+              <dl>
+                <div><dt>認可コード</dt><dd><code>Used</code></dd></div>
+                <div><dt>アクセストークン</dt><dd class="bad"><code>Revoked</code></dd></div>
+                <div><dt><code>exchangeAction</code> の戻り値</dt><dd class="bad"><code>AppliedWithError</code> / <code>CodeReplayed</code></dd></div>
+              </dl>
+              <p>同じクライアントから、使用済みの認可コードが再送されました。認可コードが漏洩している可能性があるため、エラーを返すとともに発行済みのアクセストークンを無効化します。</p>
+            </div>
+          </div>
+        </div>
+        <p>別のクライアントから使用済みの認可コードが送信された場合は、エラーのみを返します。第三者によるアクセストークンの無効化を防ぐためです。</p>
+        <h3>戻り値の扱い</h3>
+        <p><code>exchangeAction</code> の戻り値は、次の4種類です。</p>
+        <figure class="excerpt"><figcaption>generated/typescript/session.ts</figcaption><pre tabindex="0" role="group" aria-label="generated/typescript/session.ts の抜粋" data-source="generated/typescript/session.ts"><code>export type ExchangeActionOutcome =
+  | { readonly kind: "Applied"; readonly value: SessionState }
+  | { readonly kind: "AppliedWithError"; readonly value: ExchangeActionFailure }
+  | { readonly kind: "Refused"; readonly value: ExchangeError }
+  | { readonly kind: "NotApplicable" };</code></pre></figure>
+        <p><code>Applied</code> は正常終了です。返された状態を保存します。<code>AppliedWithError</code> は、状態の更新を伴うエラーです。上記の2回目のように、返された状態を保存してからエラーレスポンスを返します。</p>
+        <p><code>Refused</code> と <code>NotApplicable</code> は、状態の更新を伴わないエラーです。<code>NotApplicable</code> は、存在しない認可コードが指定された場合などに返されます。</p>
+      </section>
+
+      <section id="verification">
+        <h2>検証</h2>
+        <h3>CI での自動テスト</h3>
+        <p>Pull Request ごとに、次の項目を自動で検証しています。</p>
+        <ul>
+          <li>要件とルールの対応に漏れがないこと。未対応の要件は、理由の登録を必須としています</li>
+          <li>4言語の生成コードの実行結果が、DSL の評価結果と一致すること。関数ごとに1,000件のテストデータで比較します</li>
+          <li>複数タブでの操作と Cookie を悪用した攻撃で、主要な不変条件に違反しないこと。ランダムな操作シナリオを最大10,000件実行します</li>
+          <li>生成コードが最新の DSL と一致し、各言語で正常にコンパイルできること</li>
+        </ul>
+        <h3>手動でのモデル検査</h3>
+        <p>モデル検査は実行時間が長いため、CI には組み込まず手動で実行しています。検証範囲を40個に分割し、モデル検査ツールの TLC で到達可能な状態を探索します。122件のミューテーションテストも、手動で実行します。</p>
+        <h3>検証の制約</h3>
+        <p>モデル検査は、実装の正しさを完全に保証するものではありません。検証対象は、アカウント2件、認可リクエスト3件といった限定的な規模のモデルです。制限時間内に探索が完了しない場合も、違反が検出されなければ合格としています。</p>
+        <p>通信の盗聴やサーバーへの不正侵入は、検証の対象外です。HTTP 通信やデータの永続化など、アプリケーション側の実装も対象に含みません。</p>
+      </section>
+
+      <section id="embed">
+        <h2>組み込み方</h2>
+        <p>アプリケーションは、リクエストを入力データに変換して状態遷移の関数を呼び出します。返された状態を保存した後、レスポンスを返却します。</p>
+        <figure class="embedding">
+          <ol class="embedding-flow">
+            <li class="node">リクエスト受信</li>
+            <li class="node">入力データ変換</li>
+            <li class="node generated">状態遷移<span class="visually-hidden">: 生成コード</span></li>
+            <li class="node">状態保存</li>
+            <li class="node">レスポンス返却</li>
+          </ol>
+          <figcaption class="legend" aria-hidden="true">
+            <span class="key generated">生成コード</span>
+            <span class="key">アプリケーション側で実装</span>
+          </figcaption>
+        </figure>
+        <p>参考実装のトークンエンドポイントでは、次のように <code>exchangeAction</code> を呼び出しています。</p>
+        <figure class="excerpt"><figcaption>examples/typescript-op/execution/client.ts</figcaption><pre tabindex="0" role="group" aria-label="examples/typescript-op/execution/client.ts の抜粋" data-source="examples/typescript-op/execution/client.ts"><code>const checked = rules.checkTokenRequest(params);
+if (checked.kind === "Err") return err(rules.tokenErrorResponse(checked.value));
+const { code, input } = checked.value;
+const accessToken = issue.accessToken();
+return store.transact((state) =&gt; {
+  const outcome = rules.exchangeAction(state.session, ExchangeActionInput.of({
+    codeId: code,
+    client: input.client,
+    credentials: input.credentials,
+    uri: input.redirectUri,
+    verifier: input.verifier,
+    accessToken,
+  }));
+  switch (outcome.kind) {
+    case "Applied": {
+      const token = outcome.value.tokens.get(rules.tokenIdOf(accessToken));
+      const response = rules.tokenResponse(accessToken, token, outcome.value.clock);
+      return { state: ProviderState.advance(state, outcome.value), value: ok({ response, idToken: token.idToken }) };
+    }
+    case "AppliedWithError":
+      return { state: ProviderState.advance(state, outcome.value.state), value: rejected(some(outcome.value.error)) };
+    case "Refused":
+      return { state, value: rejected(some(outcome.value)) };
+    case "NotApplicable":
+      return { state, value: rejected(none()) };
+  }</code></pre></figure>
+        <p><code>store.transact</code> は、状態の取得から保存までをアトミックに実行する関数です。参考実装は状態をインメモリで管理しているため、同期処理によって排他制御を実現しています。</p>
+        <figure class="excerpt"><figcaption>examples/typescript-op/store/memory.ts</figcaption><pre tabindex="0" role="group" aria-label="examples/typescript-op/store/memory.ts の抜粋" data-source="examples/typescript-op/store/memory.ts"><code>transact: (run) =&gt; {
+  const { state, value } = run(refresh(current));
+  current = state;
+  return value;
+},</code></pre></figure>
+        <h3>アプリケーション側の実装項目</h3>
+        <dl class="items">
+          <dt>トランザクション</dt>
+          <dd>状態の取得から保存までを、1つのトランザクションで実行してください。排他制御がない場合、同時リクエストによって1つの認可コードからトークンが二重に発行されます。</dd>
+          <dt>ユーザーの認証</dt>
+          <dd>パスワード認証などを実装し、認証に成功したアカウントを <code>loginAction</code> に渡します。ブルートフォース攻撃の対策として、試行回数の制限も必要です。</dd>
+          <dt>画面と CSRF 対策</dt>
+          <dd>ログイン画面と同意画面を実装し、フォーム送信に CSRF 対策を適用します。</dd>
+          <dt>時刻と乱数</dt>
+          <dd>現在時刻と、認可コードやトークンの生成に使用する乱数を渡します。乱数の生成には、暗号論的に安全な乱数生成器を使用してください。</dd>
+          <dt>ID Token の署名</dt>
+          <dd>署名鍵を安全に管理し、ID Token に署名します。</dd>
+          <dt>HTTP と TLS</dt>
+          <dd>リクエストのパースとレスポンスの生成を実装します。通信は TLS で暗号化してください。</dd>
+          <dt>期限切れデータの削除</dt>
+          <dd>削除可否の判定関数は、生成コードに含まれます。定期的なバッチ処理などで呼び出し、不要なデータを削除してください。</dd>
+        </dl>
+      </section>
+
+      <section id="example">
+        <h2>参考実装</h2>
+        <p>リポジトリの <code>examples/typescript-op</code> に、画面を備えた OpenID Provider とデモ用クライアントを用意しています。対応言語は TypeScript のみです。</p>
+        <p class="note">ソースコードは非公開のため、実行にはリポジトリへのアクセス権が必要です。</p>
+        <h3>動作環境</h3>
+        <ul>
+          <li>Node.js 24 以上</li>
+          <li>pnpm</li>
+          <li>openssl</li>
+        </ul>
+        <h3>実行手順</h3>
+        <ol class="procedure">
+          <li>
+            <h4>依存パッケージのインストール</h4>
+            <pre tabindex="0" role="group" aria-label="依存パッケージのインストールコマンド"><code>pnpm install</code></pre>
+          </li>
+          <li>
+            <h4>サーバーの起動</h4>
+            <pre tabindex="0" role="group" aria-label="参考実装を起動するコマンド"><code>pnpm example</code></pre>
+            <p>コンソールに、アクセス先の URL 2件とログイン用のユーザー名、パスワードが表示されます。パスワードは起動ごとに自動生成され、再表示はできません。</p>
+          </li>
+          <li>
+            <h4>OpenID Provider へのアクセス</h4>
+            <p>ブラウザで <code>https://localhost:8443/account</code> にアクセスします。自己署名証明書の警告を承認すると、「ログイン中のアカウント」画面が表示されます。</p>
+          </li>
+          <li>
+            <h4>デモ用クライアントへのアクセス</h4>
+            <p><code>https://127.0.0.1:8444</code> にアクセスします。同様に証明書の警告を承認すると、「デモ用クライアント」画面が表示されます。</p>
+          </li>
+          <li>
+            <h4>ログイン</h4>
+            <p>デモ用クライアントの「ログイン」をクリックし、コンソールに表示されたユーザー名とパスワードを入力します。同意画面で「許可」をクリックすると、取得した ID Token と UserInfo が表示されます。</p>
+          </li>
+          <li>
+            <h4>サーバーの停止</h4>
+            <p>コンソールで Ctrl+C を押します。</p>
+          </li>
+        </ol>
+        <h3>制限事項</h3>
+        <p>参考実装は動作確認を目的としています。本番環境では使用しないでください。</p>
+        <ul>
+          <li>データはインメモリで管理するため、サーバーを停止すると失われます。</li>
+          <li>マルチプロセス構成には対応していません。</li>
+          <li>パスワードの試行回数の制限は未実装です。</li>
+          <li>ログインセッションの有効期限は未実装です。</li>
+          <li>攻撃者が開始した認可フローをユーザーに操作させる攻撃への対策は、完全ではありません。</li>
+        </ul>
+      </section>
+    </main>
+  </div>
+  <footer>saniwa ドキュメント</footer>
+</body>
+</html>
