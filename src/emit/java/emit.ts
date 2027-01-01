@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Typer } from "../../cone/typer.ts";
 import type { TypeEnv } from "../../cone/typer.ts";
-import type { BinaryOp, ConstDef, Expr, ExternDecl, FnDef, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
+import type { BinaryOp, ConstDef, Expr, ExternDecl, FnDef, Format, MatchBranch, Module, Param, RuleDecl, Ty as TyType, TypeDecl } from "../../ir/ir.ts";
 import { Ty } from "../../ir/ir.ts";
 import type { Ident } from "../../ir/name.ts";
 import type { ConstraintMeta } from "../../ir/provenance.ts";
@@ -414,6 +414,8 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
     return checks.length === 0 ? [] : [[`public ${name} `, Doc.block(checks)]];
   };
 
+  const formatRules: Readonly<Record<Format, string>> = { birthdate: "birthdate()", e164: "e164()" };
+
   type ValueDecl = Extract<TypeDecl, { readonly kind: "id" | "string" | "uri" | "bytes" | "duration" }>;
 
   const rulesOf = (d: ValueDecl, file: File): readonly string[] => {
@@ -422,7 +424,13 @@ export const emitJava = (model: Module, options: JavaOptions): Result<JavaOutput
       case "id":
         return ["notEmpty()", "wellFormed()"];
       case "string":
-        return [`charset(${file.library("Charset")}.${d.charset.toUpperCase()})`, ...limit("minLength", d.minLength), ...limit("maxLength", d.maxLength)];
+        return [
+          `charset(${file.library("Charset")}.${constantName(d.charset)})`,
+          ...limit("minLength", d.minLength),
+          ...limit("maxLength", d.maxLength),
+          ...(d.notBlank === true ? ["notBlank()"] : []),
+          ...(d.format === undefined ? [] : [formatRules[d.format]]),
+        ];
       case "uri":
         return ["absoluteUri()", ...(d.schemes === undefined ? [] : [`schemes(${d.schemes.map(quote).join(", ")})`])];
       case "bytes":

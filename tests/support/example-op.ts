@@ -2,6 +2,7 @@ import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { ClientName, createProviderConfig } from "../../examples/typescript-op/config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "../../examples/typescript-op/config.ts";
 import { RequestSource } from "../../examples/typescript-op/domain/request-source.ts";
+import { TransportSecurity } from "../../examples/typescript-op/domain/response-protection.ts";
 import { createBrowserOperations } from "../../examples/typescript-op/execution/browser.ts";
 import { ProviderState } from "../../examples/typescript-op/execution/state.ts";
 import { createSweep } from "../../examples/typescript-op/execution/sweep.ts";
@@ -34,12 +35,12 @@ const clientOf = (id: string, authentication: ClientAuthentication): RegisteredC
 });
 
 const signingKey = await generateSigningKey();
-const configWith = (loginThrottle?: LoginThrottleSettings) => {
+const configWith = (loginThrottle?: LoginThrottleSettings, requestCapacity?: number) => {
   const created = createProviderConfig(ServerUri.from(issuer), [
     clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
     clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
     clientOf("public", ClientAuthentication.NoAuthentication),
-  ], loginThrottle);
+  ], TransportSecurity.NotSent, loginThrottle, requestCapacity);
   if (created.kind === "Err") throw new Error(created.value);
   return created.value;
 };
@@ -59,14 +60,17 @@ const directoryOf = (usernames: readonly string[], attributes?: AccountAttribute
     return registered.value;
   }, AccountDirectory.empty());
 
-export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, loginThrottle?: LoginThrottleSettings, attributes?: AccountAttributes) => {
+export const createProvider = (
+  usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, loginThrottle?: LoginThrottleSettings, requestCapacity?: number,
+  attributes?: AccountAttributes,
+) => {
   let now = 1_800_000_000;
   const errors: unknown[] = [];
   const store = createMemoryStore(
     ProviderState.initial(OpSettings.of({ pkce }), directoryOf(usernames, attributes), int(now)),
     (state) => ProviderState.at(state, int(now)),
   );
-  const providerConfig = loginThrottle === undefined ? config : configWith(loginThrottle);
+  const providerConfig = loginThrottle === undefined && requestCapacity === undefined ? config : configWith(loginThrottle, requestCapacity);
   const throttle = observeThrottleStore();
   const clock = () => int(now);
   const handle = createHandler({
@@ -245,7 +249,7 @@ export const authorizeWithLogin = async (browser: Browser, authorization: Author
 export const createRepeatedLogin = (provider: Provider, page: Page, requestCookieValue: string, username: string) => {
   const { rules } = config;
   const browserSecret = BrowserSecret.from(randomText());
-  const operations = createBrowserOperations(rules, provider.store, { ...issuance, browserSecret: () => browserSecret });
+  const operations = createBrowserOperations(rules, provider.store, { ...issuance, browserSecret: () => browserSecret }, config.requestCapacity);
   const account = AccountDirectory.find(provider.state().directory, Username.from(username));
   if (account.kind === "None") throw new Error("アカウントがありません");
   const action = {

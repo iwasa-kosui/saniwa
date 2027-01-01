@@ -11,7 +11,10 @@ import { createClientApp } from "./client-app/handler.ts";
 import type { Send } from "./client-app/provider.ts";
 import { ClientName, createProviderConfig, haveDistinctIds } from "./config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "./config.ts";
+import type { InvalidCapacity } from "./domain/authorization-limits.ts";
 import type { InvalidThrottle } from "./domain/login-throttle.ts";
+import { TransportSecurity } from "./domain/response-protection.ts";
+import type { InvalidOpenerPolicy, InvalidTransportSecurity, OpenerPolicy, TransportSecurityInput } from "./domain/response-protection.ts";
 import { ProviderState } from "./execution/state.ts";
 import { createSweep } from "./execution/sweep.ts";
 import { createHandler } from "./handler.ts";
@@ -68,19 +71,25 @@ export type OpenIdProviderDependencies = {
   readonly clock: Clock;
   readonly random: Random;
   readonly reportError: (error: unknown) => void;
+  readonly transportSecurity: TransportSecurityInput;
   readonly loginThrottle?: LoginThrottleSettings;
+  readonly requestCapacity?: number;
+  readonly openerPolicy?: OpenerPolicy;
 };
 
 export type OpenIdProvider = { readonly handler: Handler; readonly sweep: () => void };
 
-export type OpenIdProviderFailure = AccountRegistrationFailure | "ClientIdentifierTaken" | InvalidThrottle;
+export type OpenIdProviderFailure =
+  | AccountRegistrationFailure | "ClientIdentifierTaken" | InvalidTransportSecurity | InvalidOpenerPolicy | InvalidThrottle | InvalidCapacity;
 
 export const composeOpenIdProvider = async (
   settings: OpSettings,
-  { issuer, users, clients, signingKey, openStore, openThrottleStore, clock, random, reportError, loginThrottle }: OpenIdProviderDependencies,
+  {
+    issuer, users, clients, signingKey, openStore, openThrottleStore, clock, random, reportError, transportSecurity, loginThrottle, requestCapacity, openerPolicy,
+  }: OpenIdProviderDependencies,
 ): Promise<Result<OpenIdProvider, OpenIdProviderFailure>> => {
   if (!haveDistinctIds(clients)) return err("ClientIdentifierTaken");
-  const config = createProviderConfig(issuer, clients, loginThrottle);
+  const config = createProviderConfig(issuer, clients, transportSecurity, loginThrottle, requestCapacity, openerPolicy);
   if (config.kind === "Err") return config;
   const issue = createIssuance(random);
   let directory = AccountDirectory.empty();
@@ -148,7 +157,7 @@ export const createDemo = async ({ issuer, clientOrigin, clock, random, reportEr
   const client = createDemoClient({ issuer, clientOrigin, secret, openStore: createMemoryStore, clock, random, reportError });
   const provider = await createOpenIdProvider({
     issuer, users: [user], clients: [client.registration], signingKey: await generateSigningKey(),
-    openStore: createMemoryStore, openThrottleStore: createMemoryThrottleStore, clock, random, reportError,
+    openStore: createMemoryStore, openThrottleStore: createMemoryThrottleStore, clock, random, reportError, transportSecurity: TransportSecurity.NotSent,
   });
   if (provider.kind === "Err") throw new Error("デモの利用者を登録できません");
   const { handler, sweep } = provider.value;

@@ -34,6 +34,9 @@ const refusalTexts: Readonly<Record<Refusal, string>> = {
 const reasonTexts: Readonly<Record<PageReason, string>> = {
   UnknownClient: "リクエスト元のサービスを確認できません。サービスの提供元に問い合わせてください。",
   MismatchedRedirectUri: "サービスの戻り先を確認できません。サービスの提供元に問い合わせてください。",
+  ClientDocumentUnavailable: "サービスの情報を取得できません。時間をおいて、サービスの画面から操作をやり直してください。",
+  ClientDocumentRejected: "サービスの情報が正しくありません。サービスの提供元に問い合わせてください。",
+  UntrustedDestination: "サービスからのリクエストを処理できません。サービスの画面から操作をやり直してください。",
   AlreadyCompleted: "この手続きは完了しています。サービスの画面を確認してください。",
   UnknownRequest: "手続きが無効か、有効期限が切れています。サービスの画面から操作をやり直してください。",
 };
@@ -51,10 +54,12 @@ export type Names = {
   readonly account: (id: AccountId) => Option<Username>;
 };
 
-export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string) => {
+export const createViews = (names: Names, pathOf: (rid: RequestId, operation: string) => string, accountPath: string) => {
   const cancelForm = (rid: RequestId, button: Html): Html => html`<form method="post" action="${pathOf(rid, "cancel")}">${button}</form>`;
 
   const service = (client: ClientId): Html => html`<dl><dt>サービス</dt><dd>${names.client(client)}</dd></dl>`;
+
+  const accountsLink = html`<p><a href="${accountPath}" target="_blank" rel="noopener">ログアウトの画面を新しいタブで開く</a></p>`;
 
   const registeredName = (id: AccountId): Username => {
     const name = names.account(id);
@@ -109,6 +114,7 @@ ${usernameInput(target)}
       (account) => html`<button name="account" value="${account}">${registeredName(account)}</button>`,
     )}</form>`,
     cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+    accountsLink,
   ];
 
   const consent = (rid: RequestId, client: ClientId, { account, scopes }: ConsentScreen): readonly Html[] => {
@@ -124,6 +130,7 @@ ${usernameInput(target)}
 <button class="primary">許可</button>
 </form>`,
       cancelForm(rid, html`<button>拒否</button>`),
+      accountsLink,
     ];
   };
 
@@ -165,6 +172,7 @@ ${account.kind === "Some" ? html`<input type="hidden" name="account" value="${ac
 <button class="primary">続行</button>
 </form>`,
         cancelForm(rid, html`<button class="quiet">キャンセル</button>`),
+        accountsLink,
       ]),
     accounts: (action: string, accounts: Iterable<AccountId>, unfinished: boolean): Html => {
       const forms = [...accounts].map((account) => html`<form method="post" action="${action}">

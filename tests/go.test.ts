@@ -9,6 +9,7 @@ import { genImplementation, implementationDir, implementations } from "../src/cl
 import { implementationOptions } from "../src/cli/options.ts";
 import { checkOutDir } from "../src/cli/paths.ts";
 import { emitGo, goRuntime, goStd } from "../src/emit/go/emit.ts";
+import { quote } from "../src/emit/go/names.ts";
 import { lowerActions } from "../src/emit/implementation/lower.ts";
 import { evaluateExpr, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
@@ -22,6 +23,9 @@ import { maxAgeBoundary } from "./support/max-age-boundary.ts";
 import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
+import { lengthVectorsFile } from "./support/string-lengths.ts";
+import { textModule, textVectorsFile } from "./support/text-types.ts";
+import { formatModule, formatVectorsFile } from "./support/format-types.ts";
 import { casesOf, expectedKeys, failed, requestLines, responseKeys } from "./support/wire.ts";
 import type { Case } from "./support/wire.ts";
 import { userInfoCases } from "./support/user-info-cases.ts";
@@ -86,6 +90,13 @@ beforeAll(() => {
 }, 300_000);
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
+const copyChecks = (dir: string, name: string): void => {
+  const checks = path.join(dir, name);
+  fs.cpSync(path.join(import.meta.dirname, "go"), checks, { recursive: true });
+  fs.mkdirSync(path.join(checks, "testdata"));
+  for (const file of [vectorFile, lengthVectorsFile]) fs.copyFileSync(file, path.join(checks, "testdata", path.basename(file)));
+};
+
 describe("client_id の URL の判定と、文書の検証", () => {
   it("境界の入力で、定めた結果を返す", () => {
     const answered = ask(harness, clientDocumentScenario);
@@ -123,11 +134,14 @@ describe("Go の生成物", () => {
   // 競合の検出には cgo と C コンパイラが要る。無ければ失敗させる
   it("値、秘密、設定、外部関数の標準の実装を、競合の検出器の下で確かめる", () => {
     const dir = path.join(root, "unbroken");
-    const checks = path.join(dir, "checks");
-    fs.cpSync(path.join(import.meta.dirname, "go"), checks, { recursive: true });
-    fs.mkdirSync(path.join(checks, "testdata"));
-    fs.copyFileSync(vectorFile, path.join(checks, "testdata", "uri-interpretation.json"));
+    copyChecks(dir, "checks");
     expect(runTool("go", ["test", "-race", "./checks"], dir, "", { CGO_ENABLED: "1" })).toMatch(/^ok\s/u);
+  }, 300_000);
+
+  it("文字列の長さを、コードポイント数で数える (Go は UTF-8 の文字列なので、対になっていないサロゲートは対象外)", () => {
+    const dir = path.join(root, "unbroken");
+    copyChecks(dir, "lengths");
+    expect(runTool("go", ["test", "-v", "-run", "^TestStringLengths$", "./lengths"], dir)).toContain("--- PASS: TestStringLengths");
   }, 300_000);
 });
 
@@ -289,6 +303,56 @@ describe("制約つきの型", () => {
   });
 });
 
+describe("文字集合 text と multilineText", () => {
+  it("型の parse が表のとおりに受け付け、不正な UTF-8 を拒否する", () => {
+    const r = emitGo(textModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    const dir = path.join(root, "texts");
+    for (const [name, source] of r.value.files) {
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, source);
+    }
+    fs.copyFileSync(path.join(import.meta.dirname, "support", "text_types_test.go"), path.join(dir, "texts", "text_types_test.go"));
+    fs.mkdirSync(path.join(dir, "texts", "testdata"));
+    fs.copyFileSync(textVectorsFile, path.join(dir, "texts", "testdata", path.basename(textVectorsFile)));
+    expect(runTool("gofmt", ["-l", dir], dir)).toBe("");
+    expect(runTool("go", ["vet", "./..."], dir)).toBe("");
+    const log = runTool("go", ["test", "-v", "./texts"], dir);
+    expect(log).toContain("--- PASS: TestTextCharsets");
+    expect(log).toContain("--- PASS: TestInvalidUTF8");
+  }, 300_000);
+});
+
+describe("名前つきの書式", () => {
+  it("型の parse が、表のとおりに受け付ける", () => {
+    const r = emitGo(formatModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    const dir = path.join(root, "formats");
+    for (const [name, source] of r.value.files) {
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, source);
+    }
+    fs.copyFileSync(path.join(import.meta.dirname, "support", "format_types_test.go"), path.join(dir, "formats", "format_types_test.go"));
+    fs.mkdirSync(path.join(dir, "formats", "testdata"));
+    fs.copyFileSync(formatVectorsFile, path.join(dir, "formats", "testdata", path.basename(formatVectorsFile)));
+    expect(runTool("gofmt", ["-l", dir], dir)).toBe("");
+    expect(runTool("go", ["vet", "./..."], dir)).toBe("");
+    expect(runTool("go", ["test", "-v", "./formats"], dir)).toContain("--- PASS: TestStringFormats");
+  }, 300_000);
+});
+
+describe("文字列のリテラル", () => {
+  it("U+FEFF は、エスケープして出力する", () => {
+    expect(quote("a\uFEFFb\uFEFF")).toBe('"a\\uFEFFb\\uFEFF"');
+  });
+
+  it("ほかの文字の出力は、JSON の文字列と同じにする", () => {
+    for (const s of ["", "a b", "\"\\\n", "あ", "\u2028", "\uD83D\uDE00"]) expect(quote(s), s).toBe(JSON.stringify(s));
+  });
+});
+
 describe("生成できないもの", () => {
   const withBody = (name: string, body: Expr): Module => ({ ...sessionModule, fns: sessionModule.fns.map((f) => (f.name === name ? { ...f, body } : f)) });
   const reasons = (m: Module, configurable?: readonly string[]): string => {
@@ -354,7 +418,9 @@ describe("合成したモジュールの生成", () => {
   const int = (value: number): Expr => ({ kind: "int", value });
   const ref = (name: string): Expr => ({ kind: "ref", name: ident(name) });
   const bin = (op: Extract<Expr, { readonly kind: "binary" }>["op"], left: Expr, right: Expr): Expr => ({ kind: "binary", op, left, right });
-  const types: readonly TypeDecl[] = [...sessionModule.types.filter((t) => ["CodeState", "TokenId", "ClientSecret"].includes(t.name)), ...listTypes];
+  const types: readonly TypeDecl[] = [...sessionModule.types.filter((t) => ["CodeState", "TokenId", "ClientSecret"].includes(t.name)), ...listTypes, {
+    kind: "sum", name: typeName("Holder"), variants: [{ name: variantName("Kept"), payload: { kind: "map", key: { kind: "named", name: typeName("CodeState") }, value: { kind: "named", name: typeName("CodeState") } } }],
+  }];
   const stateType = typeName("CodeState");
   const issued = variantName("Issued");
   const usedState = variantName("Used");
@@ -399,6 +465,9 @@ describe("合成したモジュールの生成", () => {
       kind: "mapGet", map: { kind: "mapLit", key: boolTy, value: intTy, entries: [{ key: { kind: "bool", value: true }, value: ref("n") }] }, key: bin("eq", ref("n"), int(1)),
     }),
     fn("sameSecret", [{ name: ident("a"), ty: secretTy }, { name: ident("b"), ty: secretTy }], boolTy, bin("eq", ref("a"), ref("b"))),
+    fn("kept", [{ name: ident("states"), ty: { kind: "map", key: stateTy, value: stateTy } }], { kind: "named", name: typeName("Holder") }, {
+      kind: "variant", type: typeName("Holder"), name: variantName("Kept"), payload: ref("states"),
+    }),
     fn("results", [{ name: ident("r"), ty: { kind: "result", ok: stateTy, err: intTy } }], { kind: "result", ok: intTy, err: stateTy }, {
       kind: "match", scrutinee: ref("r"), scrutineeTy: { kind: "result", ok: stateTy, err: intTy },
       branches: [

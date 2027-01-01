@@ -64,7 +64,7 @@ const verdict = async (
   return verdictOf(run);
 };
 
-describe("攻撃者が Cookie を植え付けたブラウザ", () => {
+describe.concurrent("攻撃者が Cookie を植え付けたブラウザ", () => {
   it.each([
     ["plantedCookie", "attackerCookieNeverSignsInVictim", "holds"],
     ["plantedCookie", "attackerNeverCompletesAsVictim", "holds"],
@@ -83,7 +83,7 @@ describe("攻撃者が Cookie を植え付けたブラウザ", () => {
   );
 });
 
-describe("攻撃者が、自分が始めたリクエストを植え付けたブラウザ", () => {
+describe.concurrent("攻撃者が、自分が始めたリクエストを植え付けたブラウザ", () => {
   it.each(["plantedRequest", "plantedRequestBesideOwn"])(
     "検査範囲 %s の attackerNeverReceivesVictimCode は holds",
     { timeout: 240_000 },

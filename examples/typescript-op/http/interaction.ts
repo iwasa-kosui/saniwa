@@ -93,7 +93,7 @@ export const createInteraction = ({ rules, operations, pages, throttle, issue, o
     }],
     ["complete", async (action, form) => {
       const { value: displayed, malformed } = read(form, "account", AccountId);
-      return answered(malformed ? operations.current(action) : operations.complete(action, displayed));
+      return answered(operations.complete(action, malformed ? none() : some(displayed)));
     }],
     ["cancel", async (action) => answered(operations.cancel(action))],
   ]);

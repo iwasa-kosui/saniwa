@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { demoAttributes } from "../examples/typescript-op/demo.ts";
 import type { AccountAttributes } from "../examples/typescript-op/host/accounts.ts";
 import { createUserInfo } from "../examples/typescript-op/http/userinfo.ts";
-import { err, none, some } from "../generated/typescript/runtime.ts";
+import { err, int, none, some } from "../generated/typescript/runtime.ts";
 import * as session from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import {
@@ -13,7 +13,7 @@ import {
 const everyScope = "openid profile email address phone";
 
 const inquire = async (attributes: AccountAttributes) => {
-  const provider = createProvider(["alice"], session.PkceRequirement.AllClients, undefined, attributes);
+  const provider = createProvider(["alice"], session.PkceRequirement.AllClients, undefined, undefined, attributes);
   const authorization = createAuthorization("public", { scope: everyScope });
   const code = codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice"));
   const tokens = await jsonOf(await exchange(provider, { client_id: "public", code, code_verifier: authorization.verifier }));
@@ -89,7 +89,7 @@ describe("参考実装の UserInfo", () => {
       },
       inquire: () => err(rules.userInfoErrorResponse(session.UserInfoError.AccountMismatch)),
     });
-    const response = await handle({ headers: new Headers(), query: new Map(), form: none(), encodedForm: "", source: loopback });
+    const response = await handle({ headers: new Headers(), query: new Map(), form: none(), encodedForm: "", source: loopback, querySize: int(0), formSize: int(0) });
     expect([response.status, response.headers.get("www-authenticate"), response.headers.get("cache-control")]).toEqual([500, null, "no-store"]);
     expect(await response.text()).toBe("");
   });

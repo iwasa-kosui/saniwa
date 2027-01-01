@@ -46,4 +46,4 @@ export const goType = (t: Ty, qualifier = ""): string => {
 };
 
 export const comment = (s: string): string => s.replace(/\s+/gu, " ");
-export const quote = (s: string): string => JSON.stringify(s);
+export const quote = (s: string): string => JSON.stringify(s).replaceAll("\uFEFF", "\\uFEFF");

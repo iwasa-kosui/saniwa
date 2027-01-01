@@ -266,7 +266,11 @@ export const RedirectError = defineEnum("RedirectError", [
   "RequestNotSupported",
   "RequestUriNotSupported",
 ]);
-export const NoRedirectReason = defineEnum("NoRedirectReason", ["UnknownClient", "MismatchedRedirectUri"], { failureReason: true });
+export const NoRedirectReason = defineEnum(
+  "NoRedirectReason",
+  ["UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected", "UntrustedDestination"],
+  { failureReason: true },
+);
 export const PromptError = defineEnum("PromptError", ["UnknownValue"]);
 export const refusalReasons = [
   "WrongBrowser",
@@ -362,7 +366,13 @@ export const ClientCredentials = defineSum("ClientCredentials", {
 
 export const BasicCredential = defineRecord("BasicCredential", { client: ClientId, secret: ClientSecret });
 export const HeaderCredentials = defineSum("HeaderCredentials", { NoHeader: unitT, UnusableHeader: unitT, BasicHeader: BasicCredential });
-export const BodySecret = defineSum("BodySecret", { NoSecret: unitT, UnreadableSecret: unitT, ReadableSecret: ClientSecret });
+export const BodySecret = defineSum("BodySecret", {
+  NoSecret: unitT,
+  UnreadableSecret: unitT,
+  ReadableSecret: ClientSecret,
+  UnsupportedCredentials: unitT,
+  CombinedCredentials: unitT,
+});
 export const PresentedClient = defineRecord("PresentedClient", { client: ClientId, credentials: ClientCredentials });
 
 export const ClientRegistration = defineRecord("ClientRegistration", {
@@ -418,11 +428,13 @@ export const DocumentFailure = defineSum(
     NoSupportedMethod: unitT,
     NoSupportedGrantType: unitT,
     NoSupportedResponseType: unitT,
+    AmbiguousRedirectAddress: unitT,
     RegistrationRejected: setOf(registrationKit.ids),
   },
   { failureReason: true },
 );
 
+export const ClientIdMetadataDocuments = defineEnum("ClientIdMetadataDocuments", ["Disabled", "Enabled"]);
 export const PkceRequirement = defineEnum("PkceRequirement", ["PublicClients", "AllClients"]);
 export const OpSettings = defineRecord("OpSettings", { pkce: PkceRequirement });
 
@@ -436,11 +448,14 @@ export const PendingState = defineRecord("PendingState", {
 
 export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure }, { failures: ["Failed"] });
 
-export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId, scope: Scope });
+export const RegistrationSource = defineEnum("RegistrationSource", ["Preregistered", "Document"]);
+
+export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId, source: RegistrationSource, scope: Scope });
 
 export const AuthRequest = defineRecord("AuthRequest", {
   binding: RequestBindingId,
   client: ClientId,
+  source: RegistrationSource,
   redirectUri: RedirectUri,
   scopes: setOf(Scope),
   prompts: setOf(Prompt),
@@ -468,11 +483,13 @@ export const StartParams = defineRecord("StartParams", {
   scope: ScopeParam,
   requestObject: RequestObjectUse,
   malformed: boolT,
+  document: optionOf(DocumentResponse),
 });
 
 export const Code = defineRecord("Code", {
   account: AccountId,
   client: ClientId,
+  source: RegistrationSource,
   redirectUri: RedirectUri,
   codeChallenge: optionOf(CodeChallenge),
   nonce: optionOf(Nonce),
@@ -568,7 +585,9 @@ export const AuthorizationRedirect = defineRecord("AuthorizationRedirect", {
   clientState: optionOf(ClientState),
   issuer: ServerUri,
 });
-export const PageReason = defineEnum("PageReason", ["UnknownClient", "MismatchedRedirectUri", "AlreadyCompleted", "UnknownRequest"]);
+export const PageReason = defineEnum("PageReason", [
+  "UnknownClient", "MismatchedRedirectUri", "ClientDocumentUnavailable", "ClientDocumentRejected", "UntrustedDestination", "AlreadyCompleted", "UnknownRequest",
+]);
 export const ErrorPage = defineRecord("ErrorPage", { status: intT, reason: PageReason });
 export const UnverifiedDestination = defineRecord("UnverifiedDestination", { client: ClientId, redirectUri: RedirectUri });
 export const ConsentScreen = defineRecord("ConsentScreen", { account: optionOf(AccountId), scopes: setOf(Scope) });
@@ -579,10 +598,20 @@ export const Screen = defineSum("Screen", {
   Login: LoginTarget,
   Consent: ConsentScreen,
 });
-export const InteractionPage = defineRecord("InteractionPage", { status: intT, client: ClientId, screen: Screen, refusal: optionOf(Refusal) });
+export const ClientPresentation = defineRecord("ClientPresentation", {
+  host: UriHost, port: optionOf(UriPort), redirectHost: UriHost, redirectPort: optionOf(UriPort), redirectScheme: UriScheme, mayReachLocalApp: boolT,
+});
+export const InteractionPage = defineRecord("InteractionPage", {
+  status: intT,
+  client: ClientId,
+  discovered: optionOf(ClientPresentation),
+  screen: Screen,
+  refusal: optionOf(Refusal),
+});
+export const CompletionPage = defineRecord("CompletionPage", { discovered: optionOf(ClientPresentation) });
 export const AuthorizationResponse = defineSum("AuthorizationResponse", {
   Interact: InteractionPage,
-  Complete: unitT,
+  Complete: CompletionPage,
   Redirect: AuthorizationRedirect,
   ShowError: ErrorPage,
 });
@@ -714,6 +743,7 @@ export const ProviderMetadata = defineRecord("ProviderMetadata", {
   requestParameterSupported: boolT,
   requestUriParameterSupported: boolT,
   authorizationResponseIssParameterSupported: boolT,
+  clientIdMetadataDocumentSupported: boolT,
 });
 
 export const allTypes = [
@@ -721,16 +751,17 @@ export const allTypes = [
   RedirectUri, CodeVerifier, CodeChallenge, PromptParam, PromptToken, AsciiBytes, Digest, Duration,
   Prompt, Scope, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
-  Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
+  Authentication, PendingState, RequestState, RegistrationSource, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay, RenewedCookie,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, BasicCredential, HeaderCredentials, BodySecret, PresentedClient, ClientRegistration,
   Nonce, ServerUri, IdTokenClaims, ScopeParam, ScopeToken, GrantedScope, ResponseTypeParam, ChallengeMethodParam, RequestObjectUse,
   ClientState, ErrorCode, HeaderValue, GrantTypeParam, MetadataValue, TokenError, AuthorizationResult, AuthorizationRedirect, ErrorPage, UnverifiedDestination,
   TokenParams, TokenRequest, TokenResponse, TokenErrorResponse, Endpoints, ProviderMetadata,
-  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams,
+  AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, CompletionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams,
   DisplayText, EmailAddress, PhoneNumber, Birthdate, TimeZoneName, LanguageTag, AddressText, AddressMember, WebUri, ClaimValue, AccountEmail, AccountPhone, PostalAddress, AccountClaims,
   UserInfo, UserInfoError, UserInfoErrorResponse, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
   PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
+  ClientIdMetadataDocuments, ClientPresentation,
 ] as const;

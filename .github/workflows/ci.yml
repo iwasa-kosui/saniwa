@@ -14,9 +14,30 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  # 生成する側は site と examples に依存しないので、それらだけの変更では重い検査を省く。main では常にすべて実行する
+  scope:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      value: ${{ steps.scope.outputs.value }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        run: |
+          value=generation
+          # 基点を後から main に変えても CI は再実行されないので、ほかのブランチが基点なら省かない
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
+            value="$(git diff --name-only --no-renames HEAD^1 HEAD | .github/scripts/changed-scope.sh)"
+          fi
+          echo "$value"
+          echo "value=$value" >> "$GITHUB_OUTPUT"
+
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,11 +49,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
-      - name: Install the Quint evaluator before the tests run in parallel
-        run: |
-          printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
-          pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
-      - run: pnpm test --exclude '**/{go,rust,java}.test.ts'
       - run: pnpm gen
       - name: Verify generated files are up to date
         run: |
@@ -44,7 +60,71 @@ jobs:
             exit 1
           fi
 
+  test:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Install the Quint evaluator before the tests run in parallel
+        run: |
+          printf '%s\n' 'module warm {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '}' > "$RUNNER_TEMP/warm.qnt"
+          pnpm exec quint run --max-samples=1 --max-steps=1 "$RUNNER_TEMP/warm.qnt"
+      - run: pnpm test --exclude '**/{go,rust,java,blood}.test.ts' --exclude '**/{browser-tabs,cookie-fixation}.test.ts'
+        if: needs.scope.outputs.value == 'generation'
+      - run: pnpm test tests/site tests/example- tests/conformance-suite
+        if: needs.scope.outputs.value == 'example'
+      - run: pnpm test tests/site
+        if: needs.scope.outputs.value == 'site'
+
+  # 1件が1プロセスで数十秒かかるので、ほかのテストと分けて同時に実行する
+  simulation:
+    needs: scope
+    if: needs.scope.outputs.value == 'generation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test browser-tabs.test.ts cookie-fixation.test.ts --no-file-parallelism --maxConcurrency=4
+
+  # 必須のチェック名を保つため、分けたジョブの結果をここに集める
+  ci:
+    if: always()
+    needs: [scope, static, test, simulation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          SCOPE: ${{ needs.scope.outputs.value }}
+          REQUIRED: ${{ needs.scope.result }} ${{ needs.static.result }} ${{ needs.test.result }}
+          SIMULATION: ${{ needs.simulation.result }}
+        run: |
+          echo "$SCOPE: $REQUIRED / $SIMULATION"
+          [ "$REQUIRED" = 'success success success' ]
+          case "$SCOPE" in
+            generation) [ "$SIMULATION" = success ] ;;
+            example | site) [ "$SIMULATION" = skipped ] ;;
+            *) exit 1 ;;
+          esac
+
   specs:
+    needs: scope
+    if: needs.scope.outputs.value == 'generation'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -64,12 +144,11 @@ jobs:
             echo "No .qnt files found in generated/quint" >&2
             exit 1
           fi
-          for f in "${files[@]}"; do
-            pnpm exec quint typecheck "$f"
-          done
+          printf '%s\0' "${files[@]}" | xargs -0 -n 1 -P 4 node_modules/.bin/quint typecheck
 
   # 生成した実装を、その言語のコンパイラーで検査し、参照の評価器と比べる
   implementation:
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -88,15 +167,37 @@ jobs:
             setup: |
               rustup toolchain install 1.100.1 --profile minimal --component rustfmt
               rustup default 1.100.1
+          - language: blood
+            setup: |
+              clang --version
+              test "$(clang -dumpversion | cut -d. -f1)" -ge 16
     name: implementation (${{ matrix.language }})
+    # ジョブごと省くと、言語ごとの必須チェックの名前が報告されない
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.scope.outputs.value == 'generation'
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: needs.scope.outputs.value == 'generation'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.scope.outputs.value == 'generation'
         with:
           node-version: 24
       - run: ${{ matrix.setup }}
+        if: needs.scope.outputs.value == 'generation'
+      - name: Download the Blood toolchain
+        if: needs.scope.outputs.value == 'generation' && matrix.language == 'blood'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=blood-0.0.30-linux-x86_64.tar.gz
+          mkdir -p "$RUNNER_TEMP/blood-download" "$RUNNER_TEMP/blood"
+          gh release download v0.0.30 --repo anomalyco/blood --pattern "$archive" --dir "$RUNNER_TEMP/blood-download"
+          echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  $RUNNER_TEMP/blood-download/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/blood-download/$archive" -C "$RUNNER_TEMP/blood"
+          echo "SANIWA_BLOOD=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
+        if: needs.scope.outputs.value == 'generation'
       - run: pnpm test ${{ matrix.language }}.test.ts
+        if: needs.scope.outputs.value == 'generation'

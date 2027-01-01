@@ -1,6 +1,6 @@
 import { err, ok } from "../../../generated/typescript/runtime.ts";
 import type { Int, Result } from "../../../generated/typescript/runtime.ts";
-import { LoginReservation, LoginThrottle, ThrottleKey } from "../domain/login-throttle.ts";
+import { AuthorizationReservation, LoginReservation, LoginThrottle, ThrottleKey } from "../domain/login-throttle.ts";
 import type { AttemptId, AttemptRefused, ThrottleEntries, ThrottlePolicy, ThrottleRefusal } from "../domain/login-throttle.ts";
 import type { RequestSource } from "../domain/request-source.ts";
 import type { Username } from "../host/accounts.ts";
@@ -26,6 +26,14 @@ export const createThrottleOperations = (policy: ThrottlePolicy, store: Throttle
     },
     reserveRegistration: (source: RequestSource): Result<void, ThrottleRefusal> =>
       attempted([ThrottleKey.registration(source)], (entries) => LoginThrottle.reserveRegistration(entries, policy, issueId(), now()), undefined),
+    reserveAuthorization: (source: RequestSource): Result<AuthorizationReservation, ThrottleRefusal> => {
+      const reservation = AuthorizationReservation.of(issueId(), source);
+      return attempted(
+        [reservation.source], (entries) => LoginThrottle.reserveAuthorization(entries, policy, reservation.id, now()), reservation,
+      );
+    },
+    withdrawAuthorization: ({ id, source }: AuthorizationReservation): void =>
+      store.transact([source], (entries) => ({ state: LoginThrottle.withdrawAuthorization(entries, policy, id, now()), value: undefined })),
     fail: (reservation: LoginReservation): void =>
       store.transact(LoginReservation.keys(reservation), (entries) => ({
         state: LoginThrottle.fail(entries, policy, reservation.id, now()), value: undefined,

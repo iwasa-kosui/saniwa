@@ -184,10 +184,10 @@ describe("node:http との変換", () => {
   it("上限に近い本文の POST /authorize を GET に移しても、ヘッダーの上限を超えない", async () => {
     const { handler } = createProvider();
     await serving(handler, async (port) => {
-      const moved = await exchangeRaw(port, "POST", "/authorize", form, `state=${"(".repeat(64 * 1024 - 6)}`);
+      const moved = await exchangeRaw(port, "POST", "/authorize", form, `state=${"(".repeat(8 * 1024 - 5)}`);
       expect(moved.status).toBe(303);
       const location = new URL(moved.headers.location ?? "");
-      expect(location.href.length).toBeGreaterThan(190 * 1024);
+      expect(location.href.length).toBeGreaterThan(24 * 1024);
       const cookie = Array.from({ length: 15 }, (_, index) => `c${index}=${"v".repeat(4000)}`).join("; ");
       expect((await exchangeRaw(port, "GET", `${location.pathname}${location.search}`, ["Cookie", cookie])).status).toBe(400);
     }, issuer);

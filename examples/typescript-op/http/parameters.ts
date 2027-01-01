@@ -1,5 +1,5 @@
-import { none, some } from "../../../generated/typescript/runtime.ts";
-import type { Option, Result } from "../../../generated/typescript/runtime.ts";
+import { int, none, some } from "../../../generated/typescript/runtime.ts";
+import type { Int, Option, Result } from "../../../generated/typescript/runtime.ts";
 
 export type RequestParameters = ReadonlyMap<string, readonly string[]>;
 
@@ -17,6 +17,9 @@ export const parametersOf = (given: URLSearchParams): RequestParameters => {
   }
   return found;
 };
+
+export const sizeOf = (given: URLSearchParams): Int =>
+  int([...given].reduce((total, [name, value]) => total + Buffer.byteLength(name, "utf8") + Buffer.byteLength(value, "utf8"), 0));
 
 export const noParameters: RequestParameters = new Map();
 

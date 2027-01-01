@@ -8,6 +8,7 @@ import { ClientName } from "../config.ts";
 import type { LoginThrottleSettings, RegisteredClient } from "../config.ts";
 import { composeOpenIdProvider } from "../demo.ts";
 import type { OpenIdProvider, User } from "../demo.ts";
+import { TransportSecurity } from "../domain/response-protection.ts";
 import { Password, Username } from "../host/accounts.ts";
 import type { Clock } from "../host/clock.ts";
 import { generateSigningKey } from "../host/keys.ts";
@@ -35,6 +36,7 @@ const loginThrottle: LoginThrottleSettings = {
   source: { attempts: 1_000, windowSeconds: 900 },
   username: { attempts: 1_000, windowSeconds: 3600 },
   registration: { attempts: 1_000, windowSeconds: 3600 },
+  authorization: { attempts: 1_000, windowSeconds: 600 },
 };
 
 export type ConformanceProvider = OpenIdProvider & { readonly credentials: Credentials };
@@ -66,6 +68,7 @@ export const createConformanceProvider = async ({ clock, random, reportError }: 
     signingKey: await generateSigningKey(),
     openStore: createMemoryStore,
     openThrottleStore: createMemoryThrottleStore,
+    transportSecurity: TransportSecurity.NotSent,
     loginThrottle,
     clock,
     random,

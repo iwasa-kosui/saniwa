@@ -4,14 +4,15 @@ import {
 import type { BoolD, FnSpec, P, T, X } from "../../src/dsl/core.ts";
 import { addressClaims, emailClaims, idTokenClaimNames, phoneClaims, profileClaims, subjectClaims } from "./claims.ts";
 import { clientAuthenticated } from "./client-auth.ts";
+import { clientDocumentsEnabled } from "./client-document.ts";
 import * as dec from "./decisions.ts";
 import { issuer, plainHttpsUri } from "./id-token.ts";
 import { grantedScope, scopeToken, supportedScopes } from "./oauth-scope.ts";
-import { supportedChallengeMethods, supportedResponseTypes } from "./parameters.ts";
+import { errorToRegisteredClient, supportedChallengeMethods, supportedGrantTypeNames, supportedResponseTypes } from "./parameters.ts";
 import * as rq from "./requirements.ts";
 import { codeIdOf } from "./confidential-values.ts";
 import {
-  AccessToken, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, ClientCredentials, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
+  AccessToken, UnverifiedDestination, AuthorizationRedirect, AuthorizationResult, AuthRequest, BodySecret, ClientCredentials, ClientId, ClientState, Endpoints, ErrorCode, ErrorPage, ExchangeError, ExchangeInput, GrantTypeParam,
   HeaderValue, MetadataValue, NoRedirectReason, PageReason, PresentedClient, ProviderMetadata, RedirectError, RedirectUri, ServerUri, Token, TokenError, TokenErrorResponse, TokenParams,
   TokenRequest, TokenResponse,
 } from "./types.ts";
@@ -70,7 +71,6 @@ export const bearer = constant("bearer", HeaderValue, HeaderValue.lit("Bearer"),
   title: "アクセストークンの種類を Bearer とする",
   basis: [applies(rq.coreTokenTypeBearer)],
 });
-export const supportedGrantTypeNames = ["authorization_code"] as const;
 
 export const supportedGrantTypes = constant("supportedGrantTypes", setOf(GrantTypeParam), setLit(GrantTypeParam, ...supportedGrantTypeNames.map((v) => GrantTypeParam.lit(v))), {
   id: "session/support/grant-types",
@@ -165,8 +165,8 @@ export const errorCodeOf = fn1(
           applies(rq.rfcErrorCodes),
           applies(rq.rfcUnsupportedResponseType),
           applies(rq.rfcInvalidScope),
-          applies(rq.coreRequestNotSupported),
-          applies(rq.coreRequestUriNotSupported),
+          partial(rq.coreRequestNotSupported, errorToRegisteredClient),
+          partial(rq.coreRequestUriNotSupported, errorToRegisteredClient),
         ],
       },
     ),
@@ -220,10 +220,13 @@ export const pageReasonOf = fn1(
     matchEnum(reason, {
       UnknownClient: () => PageReason.of("UnknownClient"),
       MismatchedRedirectUri: () => PageReason.of("MismatchedRedirectUri"),
+      ClientDocumentUnavailable: () => PageReason.of("ClientDocumentUnavailable"),
+      ClientDocumentRejected: () => PageReason.of("ClientDocumentRejected"),
+      UntrustedDestination: () => PageReason.of("UntrustedDestination"),
     }, {
       id: "session/http/page-reason",
       title: "リダイレクトできない失敗の理由を、そのまま画面に示す",
-      basis: [byDecision(dec.errorPageStatus)],
+      basis: [byDecision(dec.errorPageStatus), byDecision(dec.clientDocumentScreens), byDecision(dec.untrustedDestination)],
     }),
 );
 
@@ -273,7 +276,7 @@ export const readDestination = fn2(
 );
 
 export const usesTwoMethods = fn1(
-  spec("usesTwoMethods", "トークンリクエストが、Authorization ヘッダーと本文の client_secret の両方で認証を試みたか判定する。読み取れない値も、認証の試みに数える"),
+  spec("usesTwoMethods", "トークンリクエストが、Authorization ヘッダーと本文の認証情報の両方か、本文の2つの方法で認証を試みたか判定する。読み取れない値と、対応しない方法の認証情報も、認証の試みに数える"),
   param("params", TokenParams),
   boolT,
   (params) => {
@@ -282,19 +285,22 @@ export const usesTwoMethods = fn1(
         NoSecret: () => bool(false),
         UnreadableSecret: () => bool(true),
         ReadableSecret: () => bool(true),
+        UnsupportedCredentials: () => bool(true),
+        CombinedCredentials: () => bool(true),
       });
     return constraint(
       {
         id: "session/token-request/two-methods",
-        title: "Authorization ヘッダーでの認証の試みと、本文の client_secret での認証の試みの両方があれば、2つの認証の方法の併用とする",
+        title: "Authorization ヘッダーでの認証の試みと本文での認証の試みの両方があるか、本文に client_secret と対応しない方法の認証情報の両方があれば、2つの認証の方法の併用とする",
         basis: [
           applies(rq.rfcTokenInvalidRequest),
           stricter(rq.rfcSingleAuthMethod, "クライアントの義務を、OP が2つの方法を使うリクエストを拒否することで強制する。"),
           byDecision(dec.unreadableClientCredentials),
+          byDecision(dec.unsupportedCredentials),
         ],
       },
       matchSum(params.get("header"), {
-        NoHeader: () => bool(false),
+        NoHeader: () => params.get("bodySecret").eq(BodySecret.of("CombinedCredentials")),
         UnusableHeader: () => sentInBody(),
         BasicHeader: () => sentInBody(),
       }),
@@ -328,7 +334,7 @@ export const clientIdsDiffer = fn1(
 export const presentedClientOf = fn1(
   spec(
     "presentedClientOf",
-    "トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す",
+    "トークンリクエストから、認証するクライアントと認証情報を1組にして取り出す。Authorization ヘッダーか本文の client_secret を読み取れない場合、対応しない方法の認証情報がある場合、2つの方法を併用した場合、client_id が無い場合は、None を渡す",
   ),
   param("params", TokenParams),
   optionOf(PresentedClient),
@@ -346,11 +352,13 @@ export const presentedClientOf = fn1(
                   UnreadableSecret: () => none(PresentedClient),
                   ReadableSecret: arm("sent", (sent) =>
                     some(PresentedClient.make({ client: named, credentials: ClientCredentials.of("PostCredentials", sent) }))),
+                  UnsupportedCredentials: () => none(PresentedClient),
+                  CombinedCredentials: () => none(PresentedClient),
                 },
                 {
                   id: "session/token-request/presented-body",
-                  title: "Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れなければ、認証するクライアントを取り出さない",
-                  basis: [applies(rq.rfcBodyCredentials), byDecision(dec.unreadableClientCredentials)],
+                  title: "Authorization ヘッダーが無ければ、本文の client_secret を認証情報にする。client_secret を読み取れないか、対応しない方法の認証情報があれば、認証するクライアントを取り出さない",
+                  basis: [applies(rq.rfcBodyCredentials), applies(rq.rfcInvalidClient), byDecision(dec.unreadableClientCredentials), byDecision(dec.unsupportedCredentials)],
                 },
               )),
             None: () => none(PresentedClient),
@@ -364,10 +372,12 @@ export const presentedClientOf = fn1(
                 some(PresentedClient.make({ client: basic.get("client"), credentials: ClientCredentials.of("BasicCredentials", basic.get("secret")) })),
               UnreadableSecret: () => none(PresentedClient),
               ReadableSecret: () => none(PresentedClient),
+              UnsupportedCredentials: () => none(PresentedClient),
+              CombinedCredentials: () => none(PresentedClient),
             },
             {
               id: "session/token-request/presented-basic",
-              title: "Basic の client_id と client_secret は、本文に client_secret が無い場合だけ認証に使う",
+              title: "Basic の client_id と client_secret は、本文に認証情報が無い場合だけ認証に使う",
               basis: [stricter(rq.rfcSingleAuthMethod, "2つの方法を使うリクエストでは、どちらの認証情報も使わない。")],
             },
           )),
@@ -383,7 +393,7 @@ export const presentedClientOf = fn1(
 export const checkTokenRequest = fn1(
   spec(
     "checkTokenRequest",
-    "トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない",
+    "トークンリクエストのパラメーターとクライアントの認証を確かめ、コードの交換の入力にする。外側の層は、値の無いパラメーターを先に除き、client には本文の client_id だけを渡す。外側の層は、header には、Authorization ヘッダーが無ければ NoHeader を、Basic の client_id と client_secret を読み取れれば BasicHeader を渡し、値が無いか、Basic 以外の方式か、復号できないか、client_id か client_secret が形式に合わなければ UnusableHeader を渡す。外側の層は、方式の名前の大文字と小文字を区別しない。外側の層は、bodySecret には、本文の client_secret が無ければ NoSecret を、形式に合えば ReadableSecret を、形式に合わなければ UnreadableSecret を渡す。外側の層は、本文に client_assertion か client_assertion_type があれば、値を検証せずに UnsupportedCredentials を渡し、client_secret もあれば CombinedCredentials を渡す。外側の層は、対応しない方法の認証情報を、認証情報が無いものとして渡さない。外側の層は、Authorization ヘッダーが2つ以上あるか、同じ名前のパラメーターが2つ以上あるか、本文の client_id、grant_type、code、redirect_uri、code_verifier のどれかが形式に合わなければ、malformed を true にする。外側の層は、形式に合わない値を、値が無いものとして渡さない",
   ),
   param("params", TokenParams),
   resultOf(TokenRequest, TokenError),
@@ -574,6 +584,7 @@ export const providerMetadata = fn0(
       requestParameterSupported: requestObjectSupported,
       requestUriParameterSupported: requestObjectSupported,
       authorizationResponseIssParameterSupported: issInResponseSupported,
+      clientIdMetadataDocumentSupported: clientDocumentsEnabled.call(),
     }),
 );
 

@@ -26,6 +26,9 @@ import { oauthScopeCases } from "./support/oauth-scope-cases.ts";
 import { responseScenarioOf } from "./support/response-scenario.ts";
 import { scenarioOf } from "./support/scenario.ts";
 import { seedOf } from "./support/seed.ts";
+import { textModule, textProbesOf, textTypeNames } from "./support/text-types.ts";
+import { formatModule, formatProbes, formatTypeNames, formatTypes } from "./support/format-types.ts";
+import { boundariesOf, lengthVectorsOf } from "./support/string-lengths.ts";
 import { adaptExterns, fromTypeScript, generatorOf, toTypeScript } from "./support/typescript.ts";
 import type { Runtime } from "./support/typescript.ts";
 import { userInfoCases } from "./support/user-info-cases.ts";
@@ -245,7 +248,7 @@ describe("列の絞り込みと連結の生成", () => {
 
 describe("値の等価性", () => {
   const { ValueMap, ValueSet, int } = runtime;
-  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), scope: session.Scope.Openid });
+  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, scope: session.Scope.Openid });
 
   it("レコードを、参照ではなく値で比較する", () => {
     expect(ValueSet.of(consent("a1")).has(consent("a1"))).toBe(true);
@@ -254,7 +257,7 @@ describe("値の等価性", () => {
   });
 
   it("レコードを作るとき、宣言に無いフィールドを落とす", () => {
-    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scope: session.Scope.Openid, createdAt: 1 };
+    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, scope: session.Scope.Openid, createdAt: 1 };
     expect(ValueSet.of(consent("a1")).has(session.Consent.of(row))).toBe(true);
   });
 
@@ -292,6 +295,72 @@ describe("外部関数の標準の実装", () => {
       expect(r.kind === "Ok" ? { ok: Object.fromEntries(Object.entries(r.value).map(([k, v]) => [k, plain(v)])) } : { error: r.value }, input).toEqual(ok === undefined ? { error } : { ok });
     }
     expect(file.vectors.length).toBeGreaterThan(100);
+  });
+});
+
+describe("文字列の長さ", () => {
+  const dir = path.join(checkOutDir, `typescript-lengths-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("コードポイント数で数える (対になっていないサロゲートは1と数える)", async () => {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "runtime.ts");
+    fs.writeFileSync(file, `${fs.readFileSync(typescriptRuntime, "utf8")}\nexport { lengthViolation };\n`);
+    const { lengthViolation }: { readonly lengthViolation: (text: string, limits: { readonly minLength?: number; readonly maxLength?: number }) => string | undefined } =
+      await import(pathToFileURL(file).href);
+    const probes = lengthVectorsOf("typescript").flatMap((v) => boundariesOf(v.length).map((b) => ({ ...b, name: v.name, text: v.text })));
+    expect(probes.map((p) => [p.name, p.limit, p.value, lengthViolation(p.text, { [p.limit]: p.value }) === undefined]))
+      .toEqual(probes.map((p) => [p.name, p.limit, p.value, p.accepted]));
+  });
+});
+
+describe("文字集合 text と multilineText", () => {
+  const dir = path.join(checkOutDir, `typescript-texts-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("型の parse が、表のとおりに受け付ける", async () => {
+    const r = emitTypeScript(textModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(typescriptRuntime, path.join(dir, "runtime.ts"));
+    const file = path.join(dir, "texts.ts");
+    fs.writeFileSync(file, r.value.source);
+    const texts: Readonly<Record<string, runtime.Parser<unknown>>> = await import(pathToFileURL(file).href);
+    const probes = textProbesOf("typescript");
+    expect(probes.map((p) => [p.name, p.type, texts[p.type]?.parse(p.text).kind === "Ok"])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+  });
+
+  it("テスト用の入力の生成器が、制約を満たす値を作る", () => {
+    const required = textModule.types.map((d) => (d.kind === "string" && d.notBlank === true ? { ...d, minLength: 0 } : d));
+    const m: Module = { ...textModule, types: required };
+    const values = generatorOf(m, 1).tuple(textTypeNames.map((name) => textModule.fns.find((f) => f.name === `same${name}`)!.params[0]!.ty));
+    expect(values.map((v, i) => describeConstraintViolation(required[i]!, String(v)))).toEqual(textTypeNames.map(() => undefined));
+  });
+});
+
+describe("名前つきの書式", () => {
+  const dir = path.join(checkOutDir, `typescript-formats-${process.pid}`);
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("型の parse が、表のとおりに受け付ける", async () => {
+    const r = emitTypeScript(formatModule, { configurable: [], environment: [] });
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(typescriptRuntime, path.join(dir, "runtime.ts"));
+    const file = path.join(dir, "formats.ts");
+    fs.writeFileSync(file, r.value.source);
+    const formats: Readonly<Record<string, runtime.Parser<unknown>>> = await import(pathToFileURL(file).href);
+    const probes = formatProbes();
+    expect(probes.map((p) => [p.name, p.type, formats[p.type]?.parse(p.text).kind === "Ok"])).toEqual(probes.map((p) => [p.name, p.type, p.accepted]));
+  });
+
+  it("テスト用の入力の生成器が、書式に合う値を作る", () => {
+    const g = generatorOf(formatModule, 1);
+    const types = formatTypeNames.map((name) => formatModule.fns.find((f) => f.name === `same${name}`)!.params[0]!.ty);
+    for (let i = 0; i < 200; i += 1) {
+      const values = g.tuple(types);
+      expect(values.map((v, j) => describeConstraintViolation(formatTypes[j]!, String(v)))).toEqual(types.map(() => undefined));
+    }
   });
 });
 
@@ -386,6 +455,16 @@ describe("設定値の検証", () => {
   it("リクエストの Cookie の本数の上限は、2以上49以下だけを受け付ける", () => {
     for (const ok of [2, 49]) expect(start({ requestCookieLimit: runtime.int(ok) }), String(ok)).not.toThrow();
     for (const bad of [-1, 0, 1, 50]) expect(start({ requestCookieLimit: runtime.int(bad) }), String(bad)).toThrow("設定 requestCookieLimit が条件に反しています");
+  });
+
+  it("文書による登録は、設定が Enabled のときだけ使う", () => {
+    const client = session.ClientId.from("https://client.example/client.json");
+    const answered = (setting: session.ClientIdMetadataDocuments) => {
+      const rules = session.create(standardExterns, { ...session.modelConfig, clientIdMetadataDocuments: setting });
+      return [rules.usesMetadataDocument(client), rules.providerMetadata().clientIdMetadataDocumentSupported];
+    };
+    expect(answered(session.ClientIdMetadataDocuments.Enabled)).toEqual([true, true]);
+    expect(answered(session.ClientIdMetadataDocuments.Disabled)).toEqual([false, false]);
   });
 
   it("発行者とエンドポイントは、クエリなどを含まない https の URL だけを受け付ける", () => {
