@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:04719b6707ca6d865de3890aebd2e78acccdfe860438983fd3ff7da159e713b9",
+  "hash": "sha256:66ed9f530f09bde377d07c9588a46be7f0a1720fa935077694fd929f7bd36d88",
   "documents": [
     {
       "id": "oidc-core",
@@ -7695,12 +7695,16 @@
         "session/config/request-cookie-limit",
         "session/request/cookie-limit",
         "session/response/count-issued-request-cookie",
-        "session/response/retain-newer-request-cookie"
+        "session/response/drop-request-cookies-of-same-expiry",
+        "session/response/earliest-request-expiry",
+        "session/response/retain-newer-request-cookie",
+        "session/response/skip-older-request-cookie"
       ],
       "invariants": [
         "session/invariant/older-request-cookies-removed-first",
         "session/invariant/request-cookies-kept-within-limit",
-        "session/invariant/request-cookies-within-limit"
+        "session/invariant/request-cookies-within-limit",
+        "session/invariant/retained-request-cookies-match-limit"
       ]
     },
     {
@@ -12662,6 +12666,34 @@
       ]
     },
     {
+      "id": "session/response/drop-request-cookies-of-same-expiry",
+      "title": "期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす",
+      "kind": "condition",
+      "host": "関数 dropRequestCookiesAt",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie-limit"
+        }
+      ]
+    },
+    {
+      "id": "session/response/earliest-request-expiry",
+      "title": "本数に数える Cookie の新旧は、リクエストの期限で比べる",
+      "kind": "condition",
+      "host": "関数 earliestRequestExpiry",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie-limit"
+        }
+      ]
+    },
+    {
       "id": "session/response/expired-as-unknown",
       "title": "期限を過ぎたリクエストへの応答は、リクエストの状態によらず、存在しないリクエストへの応答と同じにする",
       "kind": "condition",
@@ -12867,9 +12899,9 @@
     },
     {
       "id": "session/response/retain-newer-request-cookie",
-      "title": "本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す",
+      "title": "候補の数が残せる本数以下なら、候補をすべて残す",
       "kind": "condition",
-      "host": "関数 retainedRequestCookies",
+      "host": "関数 retainRequestCookie",
       "applied": true,
       "rule": null,
       "basis": [
@@ -12908,6 +12940,20 @@
         {
           "kind": "decision",
           "id": "saniwa/response/next-step"
+        }
+      ]
+    },
+    {
+      "id": "session/response/skip-older-request-cookie",
+      "title": "落とした Cookie と期限が同じか、それより早い Cookie は残さない",
+      "kind": "condition",
+      "host": "関数 retainRequestCookie",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie-limit"
         }
       ]
     },
@@ -15389,6 +15435,20 @@
       ]
     },
     {
+      "id": "session/invariant/retained-request-cookies-match-limit",
+      "name": "retainedRequestCookiesMatchLimit",
+      "title": "残せる本数が1本でも2本でも、残すリクエストの Cookie は、続行に使える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものと一致する",
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/request/cookie-limit"
+        }
+      ],
+      "mutants": [
+        "forgetDroppedRequestCookies"
+      ]
+    },
+    {
       "id": "session/invariant/revoked-only-by-authenticated",
       "name": "revokedOnlyByAuthenticated",
       "title": "トークンが失効しているなら、そのコードを、トークンの発行先のクライアントが認証に成功して再提示した事実がある。認証に失敗した再提示では失効させない",
@@ -16034,6 +16094,12 @@
       "invariant": "operationProgresses",
       "invariantId": "session/invariant/operation-progress",
       "summary": "操作が済んだことを記録せず、同じ画面を繰り返す"
+    },
+    {
+      "name": "forgetDroppedRequestCookies",
+      "invariant": "retainedRequestCookiesMatchLimit",
+      "invariantId": "session/invariant/retained-request-cookies-match-limit",
+      "summary": "上限を超えて落とした Cookie の期限を記録せず、後から調べた、期限の早いリクエストの Cookie を残す"
     },
     {
       "name": "forgetSelectedAccount",

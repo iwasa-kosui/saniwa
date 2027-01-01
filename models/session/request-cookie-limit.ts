@@ -1,11 +1,11 @@
 import {
-  arm, because, bool, boolT, byDecision, constant, constraint, fn1, fn2, fn3, fn5, ifElse, int, intT, mapOf, matchOption, matchSum, none, optionOf, setLit,
+  arm, because, bool, boolT, byDecision, constant, constraint, fn1, fn2, fn3, fn4, fn5, ifElse, int, intT, letIn, mapOf, matchOption, matchSum, none, optionOf, setLit,
   setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import { originMatches, requestFresh } from "./rules.ts";
-import { AuthRequest, RequestBindingId, RequestCookie, RequestId } from "./types.ts";
+import { AuthRequest, RequestBindingId, RequestCookie, RequestCookieRetention, RequestId } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -95,21 +95,6 @@ export const requestCookieCounted = fn3(
     }),
 );
 
-export const countedRequestCookies = fn3(
-  spec("countedRequestCookies", "ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める"),
-  param("requests", mapOf(RequestId, AuthRequest)),
-  param("requestCookies", mapOf(RequestId, optionOf(RequestBindingId))),
-  param("now", intT),
-  setOf(RequestId),
-  (requests, requestCookies, now) =>
-    requestCookies.keys().fold(setLit(RequestId), "found", "candidate", (found, candidate) =>
-      ifElse(
-        requestCookieCounted.call(recordedRequest.call(requests, candidate), requestCookies.at(candidate), now),
-        found.union(setLit(RequestId, candidate)),
-        found,
-      )),
-);
-
 export const requestCookieCapacity = fn1(
   spec("requestCookieCapacity", "ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す"),
   param("issued", optionOf(RequestCookie)),
@@ -126,26 +111,116 @@ export const requestCookieCapacity = fn1(
     ),
 );
 
-export const retainedRequestCookies = fn3(
-  spec("retainedRequestCookies", "本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す"),
+export const earliestRequestExpiry = fn3(
+  spec("earliestRequestExpiry", "リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す"),
   param("requests", mapOf(RequestId, AuthRequest)),
-  param("counted", setOf(RequestId)),
-  param("capacity", intT),
-  setOf(RequestId),
-  (requests, counted, capacity) =>
-    counted.fold(setLit(RequestId), "found", "candidate", (found, candidate) =>
+  param("rids", setOf(RequestId)),
+  param("first", RequestId),
+  intT,
+  (requests, rids, first) =>
+    rids.fold(requests.at(first).get("expiresAt"), "earliest", "rid", (earliest, rid) =>
       ifElse(
         constraint(
           {
-            id: "session/response/retain-newer-request-cookie",
-            title: "本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す",
+            id: "session/response/earliest-request-expiry",
+            title: "本数に数える Cookie の新旧は、リクエストの期限で比べる",
             basis: [byDecision(dec.requestCookieLimitDecision)],
           },
-          counted.filter("other", (other) => requests.at(other).get("expiresAt").ge(requests.at(candidate).get("expiresAt"))).size().le(capacity),
+          requests.at(rid).get("expiresAt").lt(earliest),
         ),
-        found.union(setLit(RequestId, candidate)),
-        found,
+        requests.at(rid).get("expiresAt"),
+        earliest,
       )),
+);
+
+export const dropRequestCookiesAt = fn3(
+  spec("dropRequestCookiesAt", "残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する"),
+  param("requests", mapOf(RequestId, AuthRequest)),
+  param("held", setOf(RequestId)),
+  param("expiry", intT),
+  RequestCookieRetention,
+  (requests, held, expiry) =>
+    RequestCookieRetention.make({
+      candidates: held.fold(held, "kept", "rid", (kept, rid) =>
+        ifElse(
+          constraint(
+            {
+              id: "session/response/drop-request-cookies-of-same-expiry",
+              title: "期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす",
+              basis: [byDecision(dec.requestCookieLimitDecision)],
+            },
+            requests.at(rid).get("expiresAt").eq(expiry),
+          ),
+          kept.exclude(setLit(RequestId, rid)),
+          kept,
+        )),
+      droppedUntil: some(expiry),
+    }),
+);
+
+export const retainRequestCookie = fn4(
+  spec(
+    "retainRequestCookie",
+    "本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である",
+  ),
+  param("requests", mapOf(RequestId, AuthRequest)),
+  param("retention", RequestCookieRetention),
+  param("rid", RequestId),
+  param("capacity", intT),
+  RequestCookieRetention,
+  (requests, retention, rid, capacity) =>
+    letIn("held", retention.get("candidates").union(setLit(RequestId, rid)), (held) =>
+      ifElse(
+        constraint(
+          {
+            id: "session/response/skip-older-request-cookie",
+            title: "落とした Cookie と期限が同じか、それより早い Cookie は残さない",
+            basis: [byDecision(dec.requestCookieLimitDecision)],
+          },
+          matchOption(retention.get("droppedUntil"), {
+            Some: arm("dropped", (dropped) => requests.at(rid).get("expiresAt").le(dropped)),
+            None: () => bool(false),
+          }),
+        ),
+        retention,
+        ifElse(
+          constraint(
+            {
+              id: "session/response/retain-newer-request-cookie",
+              title: "候補の数が残せる本数以下なら、候補をすべて残す",
+              basis: [byDecision(dec.requestCookieLimitDecision)],
+            },
+            held.size().le(capacity),
+          ),
+          retention.with({ candidates: held }),
+          dropRequestCookiesAt.call(requests, held, earliestRequestExpiry.call(requests, held, rid)),
+        ),
+      )),
+);
+
+export const retainedRequestCookies = fn5(
+  spec(
+    "retainedRequestCookies",
+    "ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない",
+  ),
+  param("requests", mapOf(RequestId, AuthRequest)),
+  param("requestCookies", mapOf(RequestId, optionOf(RequestBindingId))),
+  param("excluded", RequestId),
+  param("now", intT),
+  param("capacity", intT),
+  setOf(RequestId),
+  (requests, requestCookies, excluded, now, capacity) =>
+    requestCookies.keys().exclude(setLit(RequestId, excluded)).fold(
+      RequestCookieRetention.make({ candidates: setLit(RequestId), droppedUntil: none(intT) }),
+      "retention",
+      "rid",
+      (retention, rid) =>
+        ifElse(
+          requestCookieCounted.call(recordedRequest.call(requests, rid), requestCookies.at(rid), now),
+          retainRequestCookie.call(requests, retention, rid, capacity),
+          retention,
+        ),
+    ).get("candidates"),
 );
 
 export const removedRequestCookies = fn5(
@@ -161,14 +236,11 @@ export const removedRequestCookies = fn5(
   setOf(RequestId),
   (requests, requestCookies, rid, now, issued) =>
     requestCookies.keys().exclude(setLit(RequestId, rid)).exclude(
-      retainedRequestCookies.call(
-        requests,
-        countedRequestCookies.call(requests, requestCookies, now).exclude(setLit(RequestId, rid)),
-        requestCookieCapacity.call(issued),
-      ),
+      retainedRequestCookies.call(requests, requestCookies, rid, now, requestCookieCapacity.call(issued)),
     ),
 );
 
 export const requestCookieLimitFns = [
-  requestCookieLimitAllowed, recordedRequest, requestCookieCounted, countedRequestCookies, requestCookieCapacity, retainedRequestCookies, removedRequestCookies,
+  requestCookieLimitAllowed, recordedRequest, requestCookieCounted, requestCookieCapacity, earliestRequestExpiry, dropRequestCookiesAt, retainRequestCookie,
+  retainedRequestCookies, removedRequestCookies,
 ] as const;

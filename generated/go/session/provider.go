@@ -2245,20 +2245,6 @@ func (p *Provider) RequestCookieCounted(
 	return false
 }
 
-// CountedRequestCookies: ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める
-func (p *Provider) CountedRequestCookies(
-	requests value.Map[RequestId, AuthRequest],
-	requestCookies value.Map[RequestId, value.Option[RequestBindingId]],
-	now value.Int,
-) value.Set[RequestId] {
-	return value.FoldSet(requestCookies.Keys(), value.SetOf[RequestId](), func(found value.Set[RequestId], candidate RequestId) value.Set[RequestId] {
-		if p.RequestCookieCounted(p.RecordedRequest(requests, candidate), requestCookies.Get(candidate), now) {
-			return found.Union(value.SetOf(candidate))
-		}
-		return found
-	})
-}
-
 // RequestCookieCapacity: ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
 func (p *Provider) RequestCookieCapacity(issued value.Option[RequestCookie]) value.Int {
 	// session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
@@ -2268,21 +2254,81 @@ func (p *Provider) RequestCookieCapacity(issued value.Option[RequestCookie]) val
 	return p.config.RequestCookieLimit
 }
 
-// RetainedRequestCookies: 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す
+// EarliestRequestExpiry: リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す
+func (p *Provider) EarliestRequestExpiry(
+	requests value.Map[RequestId, AuthRequest],
+	rids value.Set[RequestId],
+	first RequestId,
+) value.Int {
+	return value.FoldSet(rids, requests.Get(first).ExpiresAt, func(earliest value.Int, rid RequestId) value.Int {
+		// session/response/earliest-request-expiry: 本数に数える Cookie の新旧は、リクエストの期限で比べる
+		if requests.Get(rid).ExpiresAt.Less(earliest) {
+			return requests.Get(rid).ExpiresAt
+		}
+		return earliest
+	})
+}
+
+// DropRequestCookiesAt: 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する
+func (p *Provider) DropRequestCookiesAt(
+	requests value.Map[RequestId, AuthRequest],
+	held value.Set[RequestId],
+	expiry value.Int,
+) RequestCookieRetention {
+	return RequestCookieRetention{
+		Candidates: value.FoldSet(held, held, func(kept value.Set[RequestId], rid RequestId) value.Set[RequestId] {
+			// session/response/drop-request-cookies-of-same-expiry: 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+			if value.Equal(requests.Get(rid).ExpiresAt, expiry) {
+				return kept.Exclude(value.SetOf(rid))
+			}
+			return kept
+		}),
+		DroppedUntil: value.Some(expiry),
+	}
+}
+
+// RetainRequestCookie: 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である
+func (p *Provider) RetainRequestCookie(
+	requests value.Map[RequestId, AuthRequest],
+	retention RequestCookieRetention,
+	rid RequestId,
+	capacity value.Int,
+) RequestCookieRetention {
+	held := retention.Candidates.Union(value.SetOf(rid))
+	// session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+	if func() bool {
+		if dropped, ok := retention.DroppedUntil.Get(); ok {
+			return requests.Get(rid).ExpiresAt.LessOrEqual(dropped)
+		}
+		return false
+	}() {
+		return retention
+	}
+	// session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+	if held.Size().LessOrEqual(capacity) {
+		return retention.WithCandidates(held)
+	}
+	return p.DropRequestCookiesAt(requests, held, p.EarliestRequestExpiry(requests, held, rid))
+}
+
+// RetainedRequestCookies: ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない
 func (p *Provider) RetainedRequestCookies(
 	requests value.Map[RequestId, AuthRequest],
-	counted value.Set[RequestId],
+	requestCookies value.Map[RequestId, value.Option[RequestBindingId]],
+	excluded RequestId,
+	now value.Int,
 	capacity value.Int,
 ) value.Set[RequestId] {
-	return value.FoldSet(counted, value.SetOf[RequestId](), func(found value.Set[RequestId], candidate RequestId) value.Set[RequestId] {
-		// session/response/retain-newer-request-cookie: 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
-		if counted.Filter(func(other RequestId) bool {
-			return requests.Get(other).ExpiresAt.GreaterOrEqual(requests.Get(candidate).ExpiresAt)
-		}).Size().LessOrEqual(capacity) {
-			return found.Union(value.SetOf(candidate))
-		}
-		return found
-	})
+	return value.FoldSet(
+		requestCookies.Keys().Exclude(value.SetOf(excluded)),
+		RequestCookieRetention{Candidates: value.SetOf[RequestId](), DroppedUntil: value.None[value.Int]()},
+		func(retention RequestCookieRetention, rid RequestId) RequestCookieRetention {
+			if p.RequestCookieCounted(p.RecordedRequest(requests, rid), requestCookies.Get(rid), now) {
+				return p.RetainRequestCookie(requests, retention, rid, capacity)
+			}
+			return retention
+		},
+	).Candidates
 }
 
 // RemovedRequestCookies: 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
@@ -2294,11 +2340,7 @@ func (p *Provider) RemovedRequestCookies(
 	issued value.Option[RequestCookie],
 ) value.Set[RequestId] {
 	return requestCookies.Keys().Exclude(value.SetOf(rid)).Exclude(
-		p.RetainedRequestCookies(
-			requests,
-			p.CountedRequestCookies(requests, requestCookies, now).Exclude(value.SetOf(rid)),
-			p.RequestCookieCapacity(issued),
-		),
+		p.RetainedRequestCookies(requests, requestCookies, rid, now, p.RequestCookieCapacity(issued)),
 	)
 }
 

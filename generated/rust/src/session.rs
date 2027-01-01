@@ -1075,6 +1075,12 @@ pub struct RequestCookie {
     pub max_age: Int,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestCookieRetention {
+    pub candidates: Set<RequestId>,
+    pub dropped_until: Option<Int>,
+}
+
 /// 秘密を含むので、順序とハッシュを持たない
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartResponse {
@@ -3972,27 +3978,6 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める
-    #[doc(alias = "countedRequestCookies")]
-    pub fn counted_request_cookies(
-        &self,
-        requests: &Map<RequestId, AuthRequest>,
-        request_cookies: &Map<RequestId, Option<RequestBindingId>>,
-        now: Int,
-    ) -> Set<RequestId> {
-        request_cookies.keys().iter().fold(Set::<RequestId>::new(), |found, candidate| {
-            if self.request_cookie_counted(
-                &self.recorded_request(requests, candidate),
-                &request_cookies[candidate],
-                now,
-            ) {
-                found.union(&Set::from([candidate.clone()]))
-            } else {
-                found
-            }
-        })
-    }
-
     /// ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
     #[doc(alias = "requestCookieCapacity")]
     pub fn request_cookie_capacity(&self, issued: &Option<RequestCookie>) -> Int {
@@ -4003,22 +3988,84 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す
+    /// リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す
+    #[doc(alias = "earliestRequestExpiry")]
+    pub fn earliest_request_expiry(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        rids: &Set<RequestId>,
+        first: &RequestId,
+    ) -> Int {
+        rids.iter().fold(requests[first].expires_at, |earliest, rid| {
+            // session/response/earliest-request-expiry: 本数に数える Cookie の新旧は、リクエストの期限で比べる
+            if requests[rid].expires_at < earliest { requests[rid].expires_at } else { earliest }
+        })
+    }
+
+    /// 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する
+    #[doc(alias = "dropRequestCookiesAt")]
+    pub fn drop_request_cookies_at(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        held: &Set<RequestId>,
+        expiry: Int,
+    ) -> RequestCookieRetention {
+        RequestCookieRetention {
+            candidates: held.iter().fold(held.clone(), |kept, rid| {
+                // session/response/drop-request-cookies-of-same-expiry: 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+                if requests[rid].expires_at == expiry { kept.exclude(&Set::from([rid.clone()])) } else { kept }
+            }),
+            dropped_until: Some(expiry),
+        }
+    }
+
+    /// 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である
+    #[doc(alias = "retainRequestCookie")]
+    pub fn retain_request_cookie(
+        &self,
+        requests: &Map<RequestId, AuthRequest>,
+        retention: &RequestCookieRetention,
+        rid: &RequestId,
+        capacity: Int,
+    ) -> RequestCookieRetention {
+        let held = retention.candidates.union(&Set::from([rid.clone()]));
+        // session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+        if match retention.dropped_until {
+            Some(dropped) => requests[rid].expires_at <= dropped,
+            None => false,
+        } {
+            return retention.clone();
+        }
+        // session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+        if held.size() <= capacity {
+            RequestCookieRetention { candidates: held.clone(), ..retention.clone() }
+        } else {
+            self.drop_request_cookies_at(requests, &held, self.earliest_request_expiry(requests, &held, rid))
+        }
+    }
+
+    /// ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない
     #[doc(alias = "retainedRequestCookies")]
     pub fn retained_request_cookies(
         &self,
         requests: &Map<RequestId, AuthRequest>,
-        counted: &Set<RequestId>,
+        request_cookies: &Map<RequestId, Option<RequestBindingId>>,
+        excluded: &RequestId,
+        now: Int,
         capacity: Int,
     ) -> Set<RequestId> {
-        counted.iter().fold(Set::<RequestId>::new(), |found, candidate| {
-            // session/response/retain-newer-request-cookie: 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
-            if counted.filter(|other| requests[other].expires_at >= requests[candidate].expires_at).size() <= capacity {
-                found.union(&Set::from([candidate.clone()]))
-            } else {
-                found
-            }
-        })
+        request_cookies
+            .keys()
+            .exclude(&Set::from([excluded.clone()]))
+            .iter()
+            .fold(RequestCookieRetention { candidates: Set::new(), dropped_until: None }, |retention, rid| {
+                if self.request_cookie_counted(&self.recorded_request(requests, rid), &request_cookies[rid], now) {
+                    self.retain_request_cookie(requests, &retention, rid, capacity)
+                } else {
+                    retention
+                }
+            })
+            .candidates
     }
 
     /// 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
@@ -4033,7 +4080,9 @@ impl<E: Externs> Rules<E> {
     ) -> Set<RequestId> {
         request_cookies.keys().exclude(&Set::from([rid.clone()])).exclude(&self.retained_request_cookies(
             requests,
-            &self.counted_request_cookies(requests, request_cookies, now).exclude(&Set::from([rid.clone()])),
+            request_cookies,
+            rid,
+            now,
             self.request_cookie_capacity(issued),
         ))
     }

@@ -66,6 +66,7 @@ module session {
   type InteractionPage = { status: int, client: ClientId, screen: Screen, refusal: Option_Refusal }
   type AuthorizationResponse = | AuthorizationResponse_Interact(InteractionPage) | AuthorizationResponse_Complete | AuthorizationResponse_Redirect(AuthorizationRedirect) | AuthorizationResponse_ShowError(ErrorPage)
   type RequestCookie = { secret: RequestSecret }
+  type RequestCookieRetention = { candidates: Set[RequestId], droppedUntil: Option_Int }
   type StartResponse = { page: AuthorizationResponse, requestCookie: Option_RequestCookie, removedCookies: Set[RequestId] }
   type SignInResponse = { page: AuthorizationResponse, loginCookie: Option_BrowserSecret }
   type AuthorizationResponseInput = { request: Option_AuthRequest, presented: Option_RequestBindingId, context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal }
@@ -90,6 +91,7 @@ module session {
   type Option_CodeChallenge = | Option_CodeChallenge_Some(CodeChallenge) | Option_CodeChallenge_None
   type Option_CodeVerifier = | Option_CodeVerifier_Some(CodeVerifier) | Option_CodeVerifier_None
   type Option_Duration = | Option_Duration_Some(Duration) | Option_Duration_None
+  type Option_Int = | Option_Int_Some(int) | Option_Int_None
   type Option_NoRedirectReason = | Option_NoRedirectReason_Some(NoRedirectReason) | Option_NoRedirectReason_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
   type Option_Refusal = | Option_Refusal_Some(Refusal) | Option_Refusal_None
@@ -792,9 +794,6 @@ module session {
     | Option_AuthRequest_None => false
   }
   
-  // ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める
-  pure def countedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), now: int): Set[RequestId] = requestCookies.keys().fold(Set(), (found, candidate) => if (requestCookieCounted(recordedRequest(requests, candidate), requestCookies.get(candidate), now)) found.union(Set(candidate)) else found)
-  
   // ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す
   // 制約 session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
   //   出典: saniwa/request/cookie-limit 設計判断
@@ -803,13 +802,34 @@ module session {
     | Option_RequestCookie_None => requestCookieLimit
   }
   
-  // 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す
-  // 制約 session/response/retain-newer-request-cookie: 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
+  // リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す
+  // 制約 session/response/earliest-request-expiry: 本数に数える Cookie の新旧は、リクエストの期限で比べる
   //   出典: saniwa/request/cookie-limit 設計判断
-  pure def retainedRequestCookies(requests: (RequestId -> AuthRequest), counted: Set[RequestId], capacity: int): Set[RequestId] = counted.fold(Set(), (found, candidate) => if ((counted.filter(other => (requests.get(other).expiresAt >= requests.get(candidate).expiresAt)).size() <= capacity)) found.union(Set(candidate)) else found)
+  pure def earliestRequestExpiry(requests: (RequestId -> AuthRequest), rids: Set[RequestId], first: RequestId): int = rids.fold(requests.get(first).expiresAt, (earliest, rid) => if ((requests.get(rid).expiresAt < earliest)) requests.get(rid).expiresAt else earliest)
+  
+  // 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する
+  // 制約 session/response/drop-request-cookies-of-same-expiry: 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def dropRequestCookiesAt(requests: (RequestId -> AuthRequest), held: Set[RequestId], expiry: int): RequestCookieRetention = { candidates: held.fold(held, (kept, rid) => if ((requests.get(rid).expiresAt == expiry)) kept.exclude(Set(rid)) else kept), droppedUntil: Option_Int_Some(expiry) }
+  
+  // 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である
+  // 制約 session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+  //   出典: saniwa/request/cookie-limit 設計判断
+  // 制約 session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+  //   出典: saniwa/request/cookie-limit 設計判断
+  pure def retainRequestCookie(requests: (RequestId -> AuthRequest), retention: RequestCookieRetention, rid: RequestId, capacity: int): RequestCookieRetention = {
+    val held = retention.candidates.union(Set(rid))
+    if (match retention.droppedUntil {
+      | Option_Int_Some(dropped) => (requests.get(rid).expiresAt <= dropped)
+      | Option_Int_None => false
+    }) retention else if ((held.size() <= capacity)) retention.with("candidates", held) else dropRequestCookiesAt(requests, held, earliestRequestExpiry(requests, held, rid))
+  }
+  
+  // ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない
+  pure def retainedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), excluded: RequestId, now: int, capacity: int): Set[RequestId] = requestCookies.keys().exclude(Set(excluded)).fold({ candidates: Set(), droppedUntil: Option_Int_None }, (retention, rid) => if (requestCookieCounted(recordedRequest(requests, rid), requestCookies.get(rid), now)) retainRequestCookie(requests, retention, rid, capacity) else retention).candidates
   
   // 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする
-  pure def removedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), rid: RequestId, now: int, issued: Option_RequestCookie): Set[RequestId] = requestCookies.keys().exclude(Set(rid)).exclude(retainedRequestCookies(requests, countedRequestCookies(requests, requestCookies, now).exclude(Set(rid)), requestCookieCapacity(issued)))
+  pure def removedRequestCookies(requests: (RequestId -> AuthRequest), requestCookies: (RequestId -> Option_RequestBindingId), rid: RequestId, now: int, issued: Option_RequestCookie): Set[RequestId] = requestCookies.keys().exclude(Set(rid)).exclude(retainedRequestCookies(requests, requestCookies, rid, now, requestCookieCapacity(issued)))
   
   // 認可リクエストの開始の応答を決める。requests には、この開始のリクエストと、requestCookies の識別子に対応するリクエストの記録を渡す。secret には、この開始のために作ったリクエストの Cookie の値を渡し、開始を呼び直すときは同じ値を渡す。requestCookies には、ブラウザが送ったリクエストの Cookie を、Cookie の名前から作った識別子と、値から作ったダイジェストの組で渡す。値を読み取れない Cookie には None を渡す。requestCookie が Some のときだけ、組み込むアプリケーションは、secret を Cookie の値とし、maxAge を Cookie の Max-Age とする。組み込むアプリケーションは、removedCookies の識別子に対応する Cookie を、ブラウザから削除する。名前から識別子を作れないリクエストの Cookie は、渡さずに削除する
   pure def startResponse(requests: (RequestId -> AuthRequest), rid: RequestId, secret: RequestSecret, requestCookies: (RequestId -> Option_RequestBindingId), context: Context, now: int, issued: Option_AuthorizationCode, refusal: Option_Refusal): StartResponse = {

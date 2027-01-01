@@ -2065,25 +2065,6 @@ public final class SessionProvider {
     };
   }
 
-  /** ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める */
-  public ValueSet<RequestId> countedRequestCookies(
-    ValueMap<RequestId, AuthRequest> requests,
-    ValueMap<RequestId, Option<RequestBindingId>> requestCookies,
-    long now
-  ) {
-    Valid.all(requests, requestCookies, now);
-    return requestCookies.keys().<ValueSet<RequestId>>fold(
-      ValueSet.of(),
-      (found, candidate) -> requestCookieCounted(
-        recordedRequest(requests, candidate),
-        requestCookies.get(candidate),
-        now
-      )
-        ? found.union(ValueSet.of(candidate))
-        : found
-    );
-  }
-
   /** ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す */
   public long requestCookieCapacity(Option<RequestCookie> issued) {
     Valid.all(issued);
@@ -2094,24 +2075,85 @@ public final class SessionProvider {
     };
   }
 
-  /** 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す */
-  public ValueSet<RequestId> retainedRequestCookies(
+  /** リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す */
+  public long earliestRequestExpiry(
     ValueMap<RequestId, AuthRequest> requests,
-    ValueSet<RequestId> counted,
-    long capacity
+    ValueSet<RequestId> rids,
+    RequestId first
   ) {
-    Valid.all(requests, counted, capacity);
-    return counted.<ValueSet<RequestId>>fold(
-      ValueSet.of(),
-      (found, candidate) -> {
-        // session/response/retain-newer-request-cookie: 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
-        if (counted.filter(other -> requests.get(other).expiresAt() >= requests.get(candidate).expiresAt()).size()
-          <= capacity) {
-          return found.union(ValueSet.of(candidate));
+    Valid.all(requests, rids, first);
+    return rids.<Long>fold(
+      requests.get(first).expiresAt(),
+      (earliest, rid) -> {
+        // session/response/earliest-request-expiry: 本数に数える Cookie の新旧は、リクエストの期限で比べる
+        if (requests.get(rid).expiresAt() < earliest) {
+          return requests.get(rid).expiresAt();
         }
-        return found;
+        return earliest;
       }
     );
+  }
+
+  /** 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する */
+  public RequestCookieRetention dropRequestCookiesAt(
+    ValueMap<RequestId, AuthRequest> requests,
+    ValueSet<RequestId> held,
+    long expiry
+  ) {
+    Valid.all(requests, held, expiry);
+    return new RequestCookieRetention(
+      held.<ValueSet<RequestId>>fold(
+        held,
+        (kept, rid) -> {
+          // session/response/drop-request-cookies-of-same-expiry: 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+          if (requests.get(rid).expiresAt() == expiry) {
+            return kept.exclude(ValueSet.of(rid));
+          }
+          return kept;
+        }
+      ),
+      Option.some(expiry)
+    );
+  }
+
+  /** 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である */
+  public RequestCookieRetention retainRequestCookie(
+    ValueMap<RequestId, AuthRequest> requests,
+    RequestCookieRetention retention,
+    RequestId rid,
+    long capacity
+  ) {
+    Valid.all(requests, retention, rid, capacity);
+    ValueSet<RequestId> held = retention.candidates().union(ValueSet.of(rid));
+    // session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+    if (switch (retention.droppedUntil()) {
+      case Option.Some(var dropped) -> requests.get(rid).expiresAt() <= dropped;
+      case Option.None() -> false;
+    }) {
+      return retention;
+    }
+    // session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+    if (held.size() <= capacity) {
+      return retention.withCandidates(held);
+    }
+    return dropRequestCookiesAt(requests, held, earliestRequestExpiry(requests, held, rid));
+  }
+
+  /** ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない */
+  public ValueSet<RequestId> retainedRequestCookies(
+    ValueMap<RequestId, AuthRequest> requests,
+    ValueMap<RequestId, Option<RequestBindingId>> requestCookies,
+    RequestId excluded,
+    long now,
+    long capacity
+  ) {
+    Valid.all(requests, requestCookies, excluded, now, capacity);
+    return requestCookies.keys().exclude(ValueSet.of(excluded)).<RequestCookieRetention>fold(
+      new RequestCookieRetention(ValueSet.of(), Option.none()),
+      (retention, rid) -> requestCookieCounted(recordedRequest(requests, rid), requestCookies.get(rid), now)
+        ? retainRequestCookie(requests, retention, rid, capacity)
+        : retention
+    ).candidates();
   }
 
   /** 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする */
@@ -2124,11 +2166,7 @@ public final class SessionProvider {
   ) {
     Valid.all(requests, requestCookies, rid, now, issued);
     return requestCookies.keys().exclude(ValueSet.of(rid)).exclude(
-      retainedRequestCookies(
-        requests,
-        countedRequestCookies(requests, requestCookies, now).exclude(ValueSet.of(rid)),
-        requestCookieCapacity(issued)
-      )
+      retainedRequestCookies(requests, requestCookies, rid, now, requestCookieCapacity(issued))
     );
   }
 

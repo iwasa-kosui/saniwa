@@ -30,7 +30,7 @@ import { effectiveApplicationType, loopbackHosts, parseRedirectUri, registeredCl
 import { checkTokenRequest, providerMetadata, tokenErrorOf, tokenErrorResponse, tokenResponse } from "./http.ts";
 import { idTokenLifetime, issuer } from "./id-token.ts";
 import { clientAuthenticated } from "./client-auth.ts";
-import { requestCookieLimit } from "./request-cookie-limit.ts";
+import { requestCookieLimit, retainedRequestCookies } from "./request-cookie-limit.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
   accessTokenLifetime, cancelRequest, completeRequest, exchangeCode, giveConsent, loginAccount, nextOperation, registerAccount, renewable, renewSessions, s256Challenge, selectAccount,
@@ -754,6 +754,23 @@ export const olderRequestCookiesRemovedFirst = invariant(
         .and(others.filter("later", (later) => expiryOf(later).ge(expiryOf(older))).size().add(issuedCount(started)).gt(requestCookieLimit)),
     ));
   }),
+);
+
+export const retainedRequestCookiesMatchLimit = invariant(
+  "retainedRequestCookiesMatchLimit",
+  {
+    id: "session/invariant/retained-request-cookies-match-limit",
+    title:
+      "残せる本数が1本でも2本でも、残すリクエストの Cookie は、続行に使える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものと一致する",
+    basis: [byDecision(dc.requestCookieLimitDecision)],
+  },
+  requestCookieChoices.forall("sentCookies", (sent) =>
+    setLit(intT, int(1), int(2)).forall("capacity", (capacity) => {
+      const valid = validRequestCookies(sent);
+      return retainedRequestCookies.call(requests, sent, RequestId.lit("unsent"), clock, capacity).eq(
+        valid.filter("kept", (kept) => valid.filter("later", (later) => expiryOf(later).ge(expiryOf(kept))).size().le(capacity)),
+      );
+    })),
 );
 
 export const unusableRequestCookiesRemoved = invariant(
@@ -1834,7 +1851,7 @@ export const invariants = [
   consentRequired, loginPromptHonored, selectPromptHonored, consentPromptHonored, createPromptHonored,
   nonePendingNever, maxAgeHonored, hintHonored, sessionAtIssuance, authTimeCoversRequestLogin, foreignBrowserDenied, foreignResponseFixed,
   requestCookieMatchesRequest, requestCookieExpiresWithRequest, issuedBeforeRequestExpiry, requestCookiesWithinLimit, requestCookiesKeptWithinLimit, olderRequestCookiesRemovedFirst,
-  unusableRequestCookiesRemoved, plantedRequestCookiesHarmless, expiredRequestUnavailable, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
+  retainedRequestCookiesMatchLimit, unusableRequestCookiesRemoved, plantedRequestCookiesHarmless, expiredRequestUnavailable, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
   pkceEnforced, idTokenBound, unsupportedParametersRejected, authorizationResponseBound,

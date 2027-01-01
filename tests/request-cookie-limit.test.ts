@@ -98,6 +98,83 @@ describe("リクエストの Cookie の本数の上限", () => {
   });
 });
 
+describe("残すリクエストの Cookie と、本数の上限の定義の一致", () => {
+  type Sent = { readonly rid: string; readonly expiresAt: number; readonly kind: "valid" | "unknown" | "mismatched" | "unreadable" | "finished" };
+  const kinds = ["valid", "valid", "valid", "valid", "valid", "unknown", "mismatched", "unreadable", "finished"] as const;
+  const randomOf = (seed: number) => {
+    let state = seed;
+    return (bound: number): number => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      return Math.floor((state / 4_294_967_296) * bound);
+    };
+  };
+  const shuffled = <T>(items: readonly T[], below: (bound: number) => number): readonly T[] =>
+    items.reduce<readonly T[]>((placed, item) => {
+      const at = below(placed.length + 1);
+      return [...placed.slice(0, at), item, ...placed.slice(at)];
+    }, []);
+  const presentedOf = ({ rid, kind }: Sent): Value => (kind === "unreadable" ? none : some(kind === "mismatched" ? "another" : bindingOf(rid)));
+  const permutations = <T>(items: readonly T[]): readonly (readonly T[])[] =>
+    items.length === 0 ? [[]] : items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
+
+  const byDefinition = (sent: readonly Sent[], excluded: string, capacity: number): readonly string[] => {
+    const counted = sent.filter(({ rid, kind, expiresAt }) => rid !== excluded && kind === "valid" && now < expiresAt);
+    return counted.filter((one) => counted.filter((other) => other.expiresAt >= one.expiresAt).length <= capacity).map(({ rid }) => rid);
+  };
+  const rules = session.create(standardExterns, session.modelConfig);
+  const generatedRequest = (rid: string, expiresAt: number, finished: boolean): readonly [session.RequestId, session.AuthRequest] => [
+    session.RequestId.from(rid),
+    session.AuthRequest.of({
+      binding: session.RequestBindingId.from(bindingOf(rid)), client: session.ClientId.from("c1"), redirectUri: session.RedirectUri.from("https://client.example/callback"),
+      scopes: runtime.ValueSet.of(), prompts: runtime.ValueSet.of(), maxAge: runtime.none(), idTokenHint: runtime.none(), codeChallenge: runtime.none(), nonce: runtime.none(),
+      clientState: runtime.none(), expiresAt: runtime.int(expiresAt),
+      state: finished ? session.RequestState.Issued(session.CodeId.from("k1")) : session.RequestState.Pending(session.initialPending),
+    }),
+  ];
+
+  const expectDefinition = (sent: readonly Sent[], excluded: string, capacity: number): void => {
+    const label = JSON.stringify({ sent, excluded, capacity });
+    const expected = byDefinition(sent, excluded, capacity);
+    const recorded = sent.filter(({ kind }) => kind !== "unknown");
+    const evaluated = evaluateIn(
+      model, "retainedRequestCookies",
+      map(recorded.map(({ rid, expiresAt, kind }) => request(rid, expiresAt, kind === "finished" ? tag("Issued", "k1") : pending))),
+      map(sent.map((one) => cookie(one.rid, presentedOf(one)))), excluded, now, capacity,
+    );
+    expect(key(evaluated), label).toBe(keyOf(...expected));
+    const generated = rules.retainedRequestCookies(
+      runtime.ValueMap.from(recorded.map(({ rid, expiresAt, kind }) => generatedRequest(rid, expiresAt, kind === "finished"))),
+      runtime.ValueMap.from(sent.map(({ rid, kind }) => [
+        session.RequestId.from(rid),
+        kind === "unreadable" ? runtime.none<session.RequestBindingId>() : runtime.some(session.RequestBindingId.from(kind === "mismatched" ? "another" : bindingOf(rid))),
+      ] as const)),
+      session.RequestId.from(excluded), runtime.int(now), runtime.int(capacity),
+    );
+    expect([...generated].toSorted(), label).toEqual([...expected].toSorted());
+  };
+
+  it("乱数で作った Cookie を、どの順に調べても、定義と同じ Cookie を残す", () => {
+    const below = randomOf(20_270_101);
+    let dropped = 0;
+    for (let n = 0; n < 1_500; n += 1) {
+      const spread = 1 + below(12);
+      const sent = Array.from({ length: below(13) }, (_, i): Sent => ({ rid: `r${i}`, expiresAt: now - 1 + below(spread + 2), kind: kinds[below(kinds.length)] ?? "valid" }));
+      const excluded = `r${below(20)}`;
+      const capacity = 1 + below(6);
+      dropped += byDefinition(sent, excluded, capacity).length < byDefinition(sent, excluded, sent.length).length ? 1 : 0;
+      for (const order of [sent, shuffled(sent, below), shuffled(sent, below)]) expectDefinition(order, excluded, capacity);
+    }
+    expect(dropped).toBeGreaterThan(300);
+  });
+
+  it("5本以下の Cookie の、同じ期限を含むすべての順序で、定義と同じ Cookie を残す", () => {
+    for (const expiries of [[1, 2, 3, 4, 5], [1, 1, 2, 2, 3], [1, 2, 2, 2, 3], [1, 1, 1, 1, 1], [1, 3, 3, 3, 3], [1, 1, 2, 3, 3]]) {
+      const sent = expiries.map((offset, i): Sent => ({ rid: `r${i}`, expiresAt: now + offset, kind: "valid" }));
+      for (const order of permutations(sent)) for (const capacity of [1, 2, 3, 4, 5]) expectDefinition(order, "none", capacity);
+    }
+  });
+});
+
 describe("続行に使えないリクエストの Cookie", () => {
   const valid = [request("a", 104), request("b", 103)];
   const validCookies = [cookie("a"), cookie("b")];

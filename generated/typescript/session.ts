@@ -894,6 +894,15 @@ export const RequestCookie = {
     ({ secret: fields.secret, maxAge: fields.maxAge } as RequestCookie),
 };
 
+export type RequestCookieRetention = $.Brand<{
+  readonly candidates: $.ValueSet<RequestId>;
+  readonly droppedUntil: $.Option<$.Int>;
+}, "RequestCookieRetention">;
+export const RequestCookieRetention = {
+  of: (fields: $.Fields<RequestCookieRetention>): RequestCookieRetention =>
+    ({ candidates: fields.candidates, droppedUntil: fields.droppedUntil } as RequestCookieRetention),
+};
+
 export type StartResponse = $.Brand<{
   readonly page: AuthorizationResponse;
   readonly requestCookie: $.Option<RequestCookie>;
@@ -2048,7 +2057,7 @@ export const create = (externs: Externs, config: Config) => {
   /** トークンエンドポイントのクライアントが登録済みで、認証情報が登録内容に一致するか判定する */
   const clientAuthenticated = (client: ClientId, credentials: ClientCredentials): boolean => {
     // session/client-auth/known-client: 登録済みでないクライアントは、認証に失敗とする
-    if (registeredClients.keys().has(client)) {
+    if (registeredClients.has(client)) {
       return credentialsMatch(registeredClients.get(client).authentication, credentials);
     }
     return false;
@@ -2192,7 +2201,7 @@ export const create = (externs: Externs, config: Config) => {
   /** client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す */
   const checkDestination = (client: ClientId, uri: RedirectUri): $.Option<NoRedirectReason> => {
     // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-    if (!registeredClients.keys().has(client)) {
+    if (!registeredClients.has(client)) {
       return $.some<NoRedirectReason>(NoRedirectReason.UnknownClient);
     }
     // session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
@@ -2407,7 +2416,7 @@ export const create = (externs: Externs, config: Config) => {
       case "Some": {
         const limit = maxAge.value;
         // session/max-age/has-authentication: アカウントの最後の認証の記録がある
-        if (session.keys().has(account)) {
+        if (session.has(account)) {
           // session/max-age/expired: 最後の認証からの経過時間が max_age を超えたら、再認証を試みる
           return ($.sub(now, session.get(account))) > $.seconds(limit);
         }
@@ -2430,7 +2439,7 @@ export const create = (externs: Externs, config: Config) => {
       case "Some": {
         const record = authenticated.value;
         // session/max-age/request-login-recorded: このリクエスト内で認証した記録のアカウントが対象で、ブラウザにログインしている
-        if ((record.account === account) && session.keys().has(account)) {
+        if ((record.account === account) && session.has(account)) {
           // session/max-age/login-not-older: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻以上である
           return session.get(account) >= record.at;
         }
@@ -2473,7 +2482,7 @@ export const create = (externs: Externs, config: Config) => {
       case "Some": {
         const record = authenticated.value;
         // session/login/request-record-of-target: このリクエスト内の認証の記録が対象アカウントのもので、ブラウザがそのアカウントにログインしている
-        if (($.equals(target, $.some<AccountId>(record.account))) && session.keys().has(record.account)) {
+        if (($.equals(target, $.some<AccountId>(record.account))) && session.has(record.account)) {
           // session/login/older-than-request: ブラウザのログインの認証時刻が、このリクエスト内の認証の時刻より前なら、認証を求める
           return session.get(record.account) < record.at;
         }
@@ -2593,7 +2602,7 @@ export const create = (externs: Externs, config: Config) => {
   /** アカウントの最後の認証時刻を返す。ログインしていなければ現在時刻を返す */
   const authTimeOf = (session: $.ValueMap<AccountId, $.Int>, account: AccountId, now: $.Int): $.Int => {
     // session/auth-time/recorded: 最後の認証の時刻を認可コードに記録する
-    if (session.keys().has(account)) {
+    if (session.has(account)) {
       return session.get(account);
     }
     return now;
@@ -2910,7 +2919,7 @@ export const create = (externs: Externs, config: Config) => {
       case "Ok": {
         const pending = $1.value;
         // session/select-account/logged-in: 選択できるのは、操作したブラウザにログイン済みのアカウントだけである
-        if (ctx.session.keys().has(account)) {
+        if (ctx.session.has(account)) {
           return $.ok<Advance, Refusal>(
             settle(
               req,
@@ -3182,7 +3191,7 @@ export const create = (externs: Externs, config: Config) => {
     sessions: $.ValueMap<BrowserId, $.ValueMap<AccountId, $.Int>>
   ): boolean => {
     return (/* session/login-cookie/renewed-value */ (renewed !== current)) &&
-      (/* session/login-cookie/unused-value */ !sessions.keys().has(renewed));
+      (/* session/login-cookie/unused-value */ !sessions.has(renewed));
   };
 
   /** ログイン状態を、今の値から新しい値に移す。新しい値は session を持ち、今の値は空になる。今の値のキーは、使用済みの値と分かるように残す */
@@ -3307,7 +3316,7 @@ export const create = (externs: Externs, config: Config) => {
       case "Used": {
         const tokenId = $1.value;
         // session/code/revoke-tokens: 再提示されたコードから発行したトークンを失効させる
-        if (tokens.keys().has(tokenId)) {
+        if (tokens.has(tokenId)) {
           return tokens.put(tokenId, Token.of({ ...tokens.get(tokenId), state: TokenState.Revoked }));
         }
         return tokens;
@@ -4063,7 +4072,7 @@ export const create = (externs: Externs, config: Config) => {
   /** 識別子に対応するリクエストの記録を返す。記録が無ければ None を返す */
   const recordedRequest = (requests: $.ValueMap<RequestId, AuthRequest>, rid: RequestId): $.Option<AuthRequest> => {
     // session/response/recorded-request: 識別子に対応する記録が無ければ、存在しないリクエストとして扱う
-    if (requests.keys().has(rid)) {
+    if (requests.has(rid)) {
       return $.some<AuthRequest>(requests.get(rid));
     }
     return $.none<AuthRequest>();
@@ -4102,24 +4111,6 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** ブラウザが送ったリクエストの Cookie のうち、本数に数えるものの識別子を集める */
-  const countedRequestCookies = (
-    requests: $.ValueMap<RequestId, AuthRequest>,
-    requestCookies: $.ValueMap<RequestId, $.Option<RequestBindingId>>,
-    now: $.Int
-  ): $.ValueSet<RequestId> => {
-    return requestCookies.keys().fold<$.ValueSet<RequestId>>(
-      $.ValueSet.of<RequestId>(),
-      (found, candidate) => requestCookieCounted(
-        recordedRequest(requests, candidate),
-        requestCookies.get(candidate),
-        now
-      )
-        ? found.union($.ValueSet.of<RequestId>(candidate))
-        : found
-    );
-  };
-
   /** ブラウザが送ったリクエストの Cookie のうち、残せる本数を決める。issued には、この開始で発行する Cookie を渡す */
   const requestCookieCapacity = (issued: $.Option<RequestCookie>): $.Int => {
     // session/response/count-issued-request-cookie: この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
@@ -4133,21 +4124,82 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 本数に数えるリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。capacity には、残せる本数を渡す */
+  /** リクエストの期限のうち、最も早いものを求める。first には、比較を始めるリクエストの識別子を渡す */
+  const earliestRequestExpiry = (
+    requests: $.ValueMap<RequestId, AuthRequest>,
+    rids: $.ValueSet<RequestId>,
+    first: RequestId
+  ): $.Int => {
+    return rids.fold<$.Int>(
+      requests.get(first).expiresAt,
+      (earliest, rid) => (/* session/response/earliest-request-expiry */ (requests.get(rid).expiresAt < earliest))
+        ? requests.get(rid).expiresAt
+        : earliest
+    );
+  };
+
+  /** 残す候補のリクエストの Cookie から、期限が expiry のものをすべて落とし、落とした期限を記録する */
+  const dropRequestCookiesAt = (
+    requests: $.ValueMap<RequestId, AuthRequest>,
+    held: $.ValueSet<RequestId>,
+    expiry: $.Int
+  ): RequestCookieRetention => {
+    return RequestCookieRetention.of({
+      candidates: held.fold<$.ValueSet<RequestId>>(
+        held,
+        (kept, rid) => (/* session/response/drop-request-cookies-of-same-expiry */ (requests.get(rid).expiresAt ===
+          expiry))
+          ? kept.exclude($.ValueSet.of<RequestId>(rid))
+          : kept
+      ),
+      droppedUntil: $.some<$.Int>(expiry)
+    });
+  };
+
+  /** 本数に数えるリクエストの Cookie を1本加えて、残す候補を決め直す。候補が残せる本数を超えたら、期限が最も早い候補を落とす。retention の droppedUntil は、それまでに落とした Cookie の最も遅い期限である */
+  const retainRequestCookie = (
+    requests: $.ValueMap<RequestId, AuthRequest>,
+    retention: RequestCookieRetention,
+    rid: RequestId,
+    capacity: $.Int
+  ): RequestCookieRetention => {
+    const held = retention.candidates.union($.ValueSet.of<RequestId>(rid));
+    // session/response/skip-older-request-cookie: 落とした Cookie と期限が同じか、それより早い Cookie は残さない
+    if (((): boolean => {
+      const $1 = retention.droppedUntil;
+      switch ($1.kind) {
+        case "Some": {
+          const dropped = $1.value;
+          return requests.get(rid).expiresAt <= dropped;
+        }
+        case "None": {
+          return false;
+        }
+      }
+    })()) {
+      return retention;
+    }
+    // session/response/retain-newer-request-cookie: 候補の数が残せる本数以下なら、候補をすべて残す
+    if (held.size <= capacity) {
+      return RequestCookieRetention.of({ ...retention, candidates: held });
+    }
+    return dropRequestCookiesAt(requests, held, earliestRequestExpiry(requests, held, rid));
+  };
+
+  /** ブラウザが送ったリクエストの Cookie のうち、ブラウザに残すものの識別子を集める。excluded には、対象から除くリクエストの識別子を渡し、capacity には、残せる本数を渡す。残すのは、本数に数える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものである。結果は、Cookie を調べる順序によらない */
   const retainedRequestCookies = (
     requests: $.ValueMap<RequestId, AuthRequest>,
-    counted: $.ValueSet<RequestId>,
+    requestCookies: $.ValueMap<RequestId, $.Option<RequestBindingId>>,
+    excluded: RequestId,
+    now: $.Int,
     capacity: $.Int
   ): $.ValueSet<RequestId> => {
-    return counted.fold<$.ValueSet<RequestId>>(
-      $.ValueSet.of<RequestId>(),
-      (found, candidate) => (/* session/response/retain-newer-request-cookie */ (counted.filter(
-        (other) => requests.get(other).expiresAt >= requests.get(candidate).expiresAt
-      ).size <=
-        capacity))
-        ? found.union($.ValueSet.of<RequestId>(candidate))
-        : found
-    );
+    return requestCookies.keys().exclude($.ValueSet.of<RequestId>(excluded)).fold<RequestCookieRetention>(
+      RequestCookieRetention.of({ candidates: $.ValueSet.of<RequestId>(), droppedUntil: $.none<$.Int>() }),
+      (retention, rid) => requestCookieCounted(recordedRequest(requests, rid), requestCookies.get(rid), now)
+        ? retainRequestCookie(requests, retention, rid, capacity)
+        : retention
+    ).candidates;
   };
 
   /** 認可リクエストの開始の応答で、ブラウザから削除するリクエストの Cookie の識別子を決める。rid には、この開始のリクエストの識別子を渡す。このリクエストの Cookie と、残す Cookie を除いて、ブラウザが送ったすべてのリクエストの Cookie を削除の対象にする */
@@ -4159,11 +4211,7 @@ export const create = (externs: Externs, config: Config) => {
     issued: $.Option<RequestCookie>
   ): $.ValueSet<RequestId> => {
     return requestCookies.keys().exclude($.ValueSet.of<RequestId>(rid)).exclude(
-      retainedRequestCookies(
-        requests,
-        countedRequestCookies(requests, requestCookies, now).exclude($.ValueSet.of<RequestId>(rid)),
-        requestCookieCapacity(issued)
-      )
+      retainedRequestCookies(requests, requestCookies, rid, now, requestCookieCapacity(issued))
     );
   };
 
@@ -4208,7 +4256,7 @@ export const create = (externs: Externs, config: Config) => {
       case "Some": {
         const req = request.value;
         if ((/* session/response/login-cookie-request */ originMatches(presented, req)) &&
-          (/* session/response/login-cookie-signed-in */ renewedSession.keys().has(account))) {
+          (/* session/response/login-cookie-signed-in */ renewedSession.has(account))) {
           return $.some<BrowserSecret>(secret);
         }
         return $.none<BrowserSecret>();
@@ -4271,7 +4319,7 @@ export const create = (externs: Externs, config: Config) => {
       params.requestCookies,
       Context.of({
         accounts: state.accounts,
-        session: state.sessions.keys().has(params.browser)
+        session: state.sessions.has(params.browser)
           ? state.sessions.get(params.browser)
           : $.ValueMap.of<AccountId, $.Int>(),
         consents: state.consents
@@ -4284,7 +4332,7 @@ export const create = (externs: Externs, config: Config) => {
 
   /** 利用者のブラウザが認可リクエストを開始する。不正な client_id、redirect_uri、prompt を含む。requestCookies には、ブラウザが送ったリクエストの Cookie の識別子と値のダイジェストを渡す。値を読み取れない Cookie には None を渡す。組み込むアプリケーションは、応答の removedCookies の識別子に対応する Cookie を、ブラウザから削除する */
   const startRequestAction = (state: SessionState, params: StartRequestActionInput): StartRequestActionOutcome => {
-    if (state.requests.keys().has(params.rid)) {
+    if (state.requests.has(params.rid)) {
       return StartRequestActionOutcome.NotApplicable(
         startRequestActionResponse(state, params, $.none<Refusal>(), false)
       );
@@ -4293,7 +4341,7 @@ export const create = (externs: Externs, config: Config) => {
     const requestBinding = requestBindingOf(params.requestSecret);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(params.browser)
+      session: state.sessions.has(params.browser)
         ? state.sessions.get(params.browser)
         : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
@@ -4319,7 +4367,7 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Some": {
         const code = $1.value;
-        if (state.codes.keys().has(codeId)) {
+        if (state.codes.has(codeId)) {
           return StartRequestActionOutcome.NotApplicable(
             startRequestActionResponse(state, params, $.none<Refusal>(), false)
           );
@@ -4357,13 +4405,13 @@ export const create = (externs: Externs, config: Config) => {
   ): AuthorizationResponse => {
     return authorizationResponse(
       AuthorizationResponseInput.of({
-        request: state.requests.keys().has(params.rid)
+        request: state.requests.has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
         presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
-          session: state.sessions.keys().has(params.actor)
+          session: state.sessions.has(params.actor)
             ? state.sessions.get(params.actor)
             : $.ValueMap.of<AccountId, $.Int>(),
           consents: state.consents
@@ -4377,7 +4425,7 @@ export const create = (externs: Externs, config: Config) => {
 
   /** ブラウザがログイン済みのアカウントを選択する。開始時と異なるブラウザの操作を含む */
   const selectAccountAction = (state: SessionState, params: SelectAccountActionInput): SelectAccountActionOutcome => {
-    if (!state.requests.keys().has(params.rid)) {
+    if (!state.requests.has(params.rid)) {
       return SelectAccountActionOutcome.NotApplicable(
         selectAccountActionResponse(state, params, $.none<Refusal>(), false)
       );
@@ -4385,9 +4433,7 @@ export const create = (externs: Externs, config: Config) => {
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(params.actor)
-        ? state.sessions.get(params.actor)
-        : $.ValueMap.of<AccountId, $.Int>(),
+      session: state.sessions.has(params.actor) ? state.sessions.get(params.actor) : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = selectAccount(req, params.presented, params.account, ctx, state.clock);
@@ -4428,18 +4474,16 @@ export const create = (externs: Externs, config: Config) => {
     _applied: boolean
   ): SignInResponse => {
     return signInResponse(
-      state.requests.keys().has(params.rid)
-        ? $.some<AuthRequest>(state.requests.get(params.rid))
-        : $.none<AuthRequest>(),
+      state.requests.has(params.rid) ? $.some<AuthRequest>(state.requests.get(params.rid)) : $.none<AuthRequest>(),
       params.presented,
       Context.of({
         accounts: state.accounts,
-        session: state.sessions.keys().has(params.actor)
+        session: state.sessions.has(params.actor)
           ? state.sessions.get(params.actor)
           : $.ValueMap.of<AccountId, $.Int>(),
         consents: state.consents
       }),
-      state.sessions.keys().has(browserIdOf(params.browserSecret))
+      state.sessions.has(browserIdOf(params.browserSecret))
         ? state.sessions.get(browserIdOf(params.browserSecret))
         : $.ValueMap.of<AccountId, $.Int>(),
       params.account,
@@ -4451,16 +4495,14 @@ export const create = (externs: Externs, config: Config) => {
 
   /** ブラウザがリクエスト内で認証し、ログイン状態の Cookie の値を替える */
   const loginAction = (state: SessionState, params: LoginActionInput): LoginActionOutcome => {
-    if (!state.requests.keys().has(params.rid)) {
+    if (!state.requests.has(params.rid)) {
       return LoginActionOutcome.NotApplicable(loginActionResponse(state, params, $.none<Refusal>(), false));
     }
     const renewed = browserIdOf(params.browserSecret);
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(params.actor)
-        ? state.sessions.get(params.actor)
-        : $.ValueMap.of<AccountId, $.Int>(),
+      session: state.sessions.has(params.actor) ? state.sessions.get(params.actor) : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = loginAccount(req, params.presented, params.account, ctx, state.clock);
@@ -4505,13 +4547,13 @@ export const create = (externs: Externs, config: Config) => {
   ): AuthorizationResponse => {
     return authorizationResponse(
       AuthorizationResponseInput.of({
-        request: state.requests.keys().has(params.rid)
+        request: state.requests.has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
         presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
-          session: state.sessions.keys().has(params.actor)
+          session: state.sessions.has(params.actor)
             ? state.sessions.get(params.actor)
             : $.ValueMap.of<AccountId, $.Int>(),
           consents: state.consents
@@ -4525,15 +4567,13 @@ export const create = (externs: Externs, config: Config) => {
 
   /** ブラウザがリクエスト内で同意する */
   const consentAction = (state: SessionState, params: ConsentActionInput): ConsentActionOutcome => {
-    if (!state.requests.keys().has(params.rid)) {
+    if (!state.requests.has(params.rid)) {
       return ConsentActionOutcome.NotApplicable(consentActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(params.actor)
-        ? state.sessions.get(params.actor)
-        : $.ValueMap.of<AccountId, $.Int>(),
+      session: state.sessions.has(params.actor) ? state.sessions.get(params.actor) : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = giveConsent(req, params.presented, params.account, ctx, state.clock);
@@ -4574,18 +4614,16 @@ export const create = (externs: Externs, config: Config) => {
     _applied: boolean
   ): SignInResponse => {
     return signInResponse(
-      state.requests.keys().has(params.rid)
-        ? $.some<AuthRequest>(state.requests.get(params.rid))
-        : $.none<AuthRequest>(),
+      state.requests.has(params.rid) ? $.some<AuthRequest>(state.requests.get(params.rid)) : $.none<AuthRequest>(),
       params.presented,
       Context.of({
         accounts: state.accounts,
-        session: state.sessions.keys().has(params.actor)
+        session: state.sessions.has(params.actor)
           ? state.sessions.get(params.actor)
           : $.ValueMap.of<AccountId, $.Int>(),
         consents: state.consents
       }),
-      state.sessions.keys().has(browserIdOf(params.browserSecret))
+      state.sessions.has(browserIdOf(params.browserSecret))
         ? state.sessions.get(browserIdOf(params.browserSecret))
         : $.ValueMap.of<AccountId, $.Int>(),
       params.account,
@@ -4597,16 +4635,14 @@ export const create = (externs: Externs, config: Config) => {
 
   /** ブラウザがアカウントを新規登録し、ログイン状態の Cookie の値を替える */
   const registerAction = (state: SessionState, params: RegisterActionInput): RegisterActionOutcome => {
-    if (!state.requests.keys().has(params.rid)) {
+    if (!state.requests.has(params.rid)) {
       return RegisterActionOutcome.NotApplicable(registerActionResponse(state, params, $.none<Refusal>(), false));
     }
     const renewed = browserIdOf(params.browserSecret);
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(params.actor)
-        ? state.sessions.get(params.actor)
-        : $.ValueMap.of<AccountId, $.Int>(),
+      session: state.sessions.has(params.actor) ? state.sessions.get(params.actor) : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = registerAccount(req, params.presented, params.account, ctx, state.clock);
@@ -4651,13 +4687,13 @@ export const create = (externs: Externs, config: Config) => {
   ): AuthorizationResponse => {
     return authorizationResponse(
       AuthorizationResponseInput.of({
-        request: state.requests.keys().has(params.rid)
+        request: state.requests.has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
         presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
-          session: state.sessions.keys().has(params.actor)
+          session: state.sessions.has(params.actor)
             ? state.sessions.get(params.actor)
             : $.ValueMap.of<AccountId, $.Int>(),
           consents: state.consents
@@ -4671,7 +4707,7 @@ export const create = (externs: Externs, config: Config) => {
 
   /** ブラウザが操作を取り消す */
   const cancelAction = (state: SessionState, params: CancelActionInput): CancelActionOutcome => {
-    if (!state.requests.keys().has(params.rid)) {
+    if (!state.requests.has(params.rid)) {
       return CancelActionOutcome.NotApplicable(cancelActionResponse(state, params, $.none<Refusal>(), false));
     }
     const req = state.requests.get(params.rid);
@@ -4708,13 +4744,13 @@ export const create = (externs: Externs, config: Config) => {
   ): AuthorizationResponse => {
     return authorizationResponse(
       AuthorizationResponseInput.of({
-        request: state.requests.keys().has(params.rid)
+        request: state.requests.has(params.rid)
           ? $.some<AuthRequest>(state.requests.get(params.rid))
           : $.none<AuthRequest>(),
         presented: params.presented,
         context: Context.of({
           accounts: state.accounts,
-          session: state.sessions.keys().has(params.actor)
+          session: state.sessions.has(params.actor)
             ? state.sessions.get(params.actor)
             : $.ValueMap.of<AccountId, $.Int>(),
           consents: state.consents
@@ -4728,16 +4764,14 @@ export const create = (externs: Externs, config: Config) => {
 
   /** ブラウザが、必要な操作が済んだリクエストのコードの発行を完了する。開始時と異なるブラウザの操作を含む */
   const completeAction = (state: SessionState, params: CompleteActionInput): CompleteActionOutcome => {
-    if (!state.requests.keys().has(params.rid)) {
+    if (!state.requests.has(params.rid)) {
       return CompleteActionOutcome.NotApplicable(completeActionResponse(state, params, $.none<Refusal>(), false));
     }
     const codeId = codeIdOf(params.authorizationCode);
     const req = state.requests.get(params.rid);
     const ctx = Context.of({
       accounts: state.accounts,
-      session: state.sessions.keys().has(params.actor)
-        ? state.sessions.get(params.actor)
-        : $.ValueMap.of<AccountId, $.Int>(),
+      session: state.sessions.has(params.actor) ? state.sessions.get(params.actor) : $.ValueMap.of<AccountId, $.Int>(),
       consents: state.consents
     });
     const $1 = completeRequest(req, params.presented, ctx, state.clock, codeId);
@@ -4748,7 +4782,7 @@ export const create = (externs: Externs, config: Config) => {
         switch ($2.kind) {
           case "Some": {
             const code = $2.value;
-            if (state.codes.keys().has(codeId)) {
+            if (state.codes.has(codeId)) {
               return CompleteActionOutcome.NotApplicable(
                 completeActionResponse(state, params, $.none<Refusal>(), false)
               );
@@ -4784,10 +4818,10 @@ export const create = (externs: Externs, config: Config) => {
 
   /** ブラウザのアカウントがログアウトする。操作の途中を含む。NotApplicable は、ログアウトが完了したことを意味しない */
   const logoutAction = (state: SessionState, params: LogoutActionInput): LogoutActionOutcome => {
-    if (!state.sessions.keys().has(params.browser)) {
+    if (!state.sessions.has(params.browser)) {
       return LogoutActionOutcome.NotApplicable;
     }
-    if (!state.sessions.get(params.browser).keys().has(params.account)) {
+    if (!state.sessions.get(params.browser).has(params.account)) {
       return LogoutActionOutcome.NotApplicable;
     }
     return LogoutActionOutcome.Applied(
@@ -4800,7 +4834,7 @@ export const create = (externs: Externs, config: Config) => {
 
   /** クライアントがコードを交換する。認証の失敗、束縛した値と一致しない値、使用済みコードの再提示を含む */
   const exchangeAction = (state: SessionState, params: ExchangeActionInput): ExchangeActionOutcome => {
-    if (!state.codes.keys().has(params.codeId)) {
+    if (!state.codes.has(params.codeId)) {
       return ExchangeActionOutcome.NotApplicable;
     }
     const input = ExchangeInput.of({
@@ -4815,7 +4849,7 @@ export const create = (externs: Externs, config: Config) => {
     switch ($1.kind) {
       case "Ok": {
         const granted = $1.value;
-        if (state.tokens.keys().has(tokenId)) {
+        if (state.tokens.has(tokenId)) {
           return ExchangeActionOutcome.NotApplicable;
         }
         return ExchangeActionOutcome.Applied(
@@ -4971,8 +5005,10 @@ export const create = (externs: Externs, config: Config) => {
     requestCookieLimitAllowed,
     recordedRequest,
     requestCookieCounted,
-    countedRequestCookies,
     requestCookieCapacity,
+    earliestRequestExpiry,
+    dropRequestCookiesAt,
+    retainRequestCookie,
     retainedRequestCookies,
     removedRequestCookies,
     startResponse,

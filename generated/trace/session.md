@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:04719b6707ca6d865de3890aebd2e78acccdfe860438983fd3ff7da159e713b9
-- 要求 232 件、設計判断 110 件、制約 306 件、不変条件 51 件、変異 116 件
+- ハッシュ: sha256:66ed9f530f09bde377d07c9588a46be7f0a1720fa935077694fd929f7bd36d88
+- 要求 232 件、設計判断 110 件、制約 309 件、不変条件 52 件、変異 117 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -4666,11 +4666,15 @@
   - session/config/request-cookie-limit リクエストの Cookie の本数の上限は、2以上49以下とする
   - session/request/cookie-limit 1つのブラウザに残すリクエストの Cookie の本数の上限を、2本とする
   - session/response/count-issued-request-cookie この開始で Cookie を発行するときは、発行する1本を含めて上限に収める
-  - session/response/retain-newer-request-cookie 本数に数える Cookie は、期限が同じか遅い Cookie の数が、自身を含めて残せる本数以下のときだけ残す
+  - session/response/drop-request-cookies-of-same-expiry 期限が同じ Cookie は、識別子で順序を決めず、まとめて落とす
+  - session/response/earliest-request-expiry 本数に数える Cookie の新旧は、リクエストの期限で比べる
+  - session/response/retain-newer-request-cookie 候補の数が残せる本数以下なら、候補をすべて残す
+  - session/response/skip-older-request-cookie 落とした Cookie と期限が同じか、それより早い Cookie は残さない
 - 根拠にする不変条件:
   - session/invariant/older-request-cookies-removed-first 開始の応答が削除を指示する、続行に使える Cookie の期限は、残すどの Cookie の期限よりも早い。削除を指示するのは、期限が同じか遅い Cookie と今回発行する Cookie の合計が上限を超えるときだけである
   - session/invariant/request-cookies-kept-within-limit ほかのリクエストの続行に使える Cookie と、今回発行する Cookie の合計が上限以下なら、開始の応答は、続行に使える Cookie の削除を指示しない
   - session/invariant/request-cookies-within-limit ブラウザが開始の応答に従って Cookie を保存し削除すると、続行に使えるリクエストの Cookie は、上限以下になる。開始の呼び直しに、最初の開始と異なる秘密の値を渡す場合は除く
+  - session/invariant/retained-request-cookies-match-limit 残せる本数が1本でも2本でも、残すリクエストの Cookie は、続行に使える Cookie のうち、期限が同じか遅いものの数が、自身を含めて残せる本数以下のものと一致する
 
 ### saniwa/request/cookie-limit-limits: リクエストの Cookie の本数の上限で受け入れること
 

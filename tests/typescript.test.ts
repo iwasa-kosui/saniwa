@@ -274,6 +274,21 @@ describe("一部だけを読み込んだ集合と Map", () => {
     expect([map.get("a"), map.has("b"), map.keys().has("b"), map.put("c", 3).get("c")]).toEqual([1, false, false, 3]);
     for (const f of [() => map.get("c"), () => map.keys().has("c"), () => map.size, () => [...map], () => [...map.keys()]]) expect(f).toThrow($.NotLoaded);
   });
+
+  it("Map のキーの有無は、キーの集合を作らずに Map に直接尋ね、読み込んでいないキーには同じ失敗を返す", () => {
+    expect(source).not.toMatch(/\.keys\(\)\s*\.has\(/u);
+    const map = runtime.ValueMap.partial("t", [["a", 1]], ["b"]).put("c", 3);
+    const answerOf = (ask: () => boolean) => {
+      try {
+        return ask();
+      } catch (e) {
+        if (e instanceof runtime.NotLoaded) return [e.table, e.key];
+        throw e;
+      }
+    };
+    expect(["a", "b", "c", "d"].map((key) => answerOf(() => map.has(key)))).toEqual([true, false, true, ["t", { value: "d" }]]);
+    for (const key of ["a", "b", "c", "d"]) expect(answerOf(() => map.has(key)), key).toEqual(answerOf(() => map.keys().has(key)));
+  });
 });
 
 describe("制約つきの型", () => {

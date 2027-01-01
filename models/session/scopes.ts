@@ -82,6 +82,7 @@ import {
   requestCookiesWithinLimit,
   requestCookiesKeptWithinLimit,
   olderRequestCookiesRemovedFirst,
+  retainedRequestCookiesMatchLimit,
   unusableRequestCookiesRemoved,
   plantedRequestCookiesHarmless,
   reachRequestCookiesOverLimit,
@@ -909,15 +910,17 @@ export const requestCookies = defineScope({
   }),
   actions: [tick, startRequestAction],
   invariants: [
-    requestCookiesWithinLimit, requestCookiesKeptWithinLimit, olderRequestCookiesRemovedFirst, unusableRequestCookiesRemoved, plantedRequestCookiesHarmless,
+    requestCookiesWithinLimit, requestCookiesKeptWithinLimit, olderRequestCookiesRemovedFirst, retainedRequestCookiesMatchLimit,
+    unusableRequestCookiesRemoved, plantedRequestCookiesHarmless,
   ],
   reaches: [reachRequestCookiesOverLimit, reachUnusableRequestCookies],
   mutants: [
     "ignoreRequestCookieLimit", "omitIssuedRequestCookie", "removeEveryRequestCookie", "removeNewerRequestCookies", "keepUnusableRequestCookies",
     "removeStartedRequestCookie", "countExpiredRequestCookies", "countFinishedRequestCookies", "countPlantedRequestCookies",
+    "forgetDroppedRequestCookies",
   ],
   excluded: [
-    "リクエストは3個、上限は2本、リクエストの有効期間は4、時刻は 0 から 4 までとする。アカウント、クライアント、ブラウザは1個とし、操作はリクエストの開始だけを選ぶ。期限は、時刻 0 に開始したリクエストと、時刻 1 以後に開始したリクエストの2種類になる。時刻 1 以後に開始したリクエストどうしの新旧は区別しない。3種類以上の期限、3以上の上限、4本以上の Cookie は、評価器の単体テストで確認する。リクエストの Cookie の値は2種類とし、2個以上のリクエストが同じ値を持つ場合も含む。送られる Cookie は、ブラウザの状態によらずに選ぶ。削除の指示に従ったブラウザが次の開始で送る Cookie と、同時に送った開始で一時的に上限を超えることは、モデルに含めない",
+    "リクエストは3個、上限は2本、リクエストの有効期間は4、時刻は 0 から 4 までとする。アカウント、クライアント、ブラウザは1個とし、操作はリクエストの開始だけを選ぶ。期限は、時刻 0 に開始したリクエストと、時刻 1 以後に開始したリクエストの2種類になる。時刻 1 以後に開始したリクエストどうしの新旧は区別しない。3種類以上の期限、3以上の上限、4本以上の Cookie は、評価器の単体テストで確認する。送られた Cookie を調べる順序は1通りだけを探索する。順序によらず結果が同じになることも、評価器の単体テストで確認する。リクエストの Cookie の値は2種類とし、2個以上のリクエストが同じ値を持つ場合も含む。送られる Cookie は、ブラウザの状態によらずに選ぶ。削除の指示に従ったブラウザが次の開始で送る Cookie と、同時に送った開始で一時的に上限を超えることは、モデルに含めない",
   ],
 });
 

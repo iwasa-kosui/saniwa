@@ -200,7 +200,7 @@ export const emitTypeScript = (model: Module, options: TypeScriptOptions): Resul
         case "setLit":
           return call(`$.ValueSet.of<${tsType(e.elem)}>`, e.items.map((i) => expr(i, env)));
         case "contains":
-          return [atom(e.set, env), call(".has", [expr(e.item, env)])];
+          return [atom(e.set.kind === "mapKeys" ? e.set.map : e.set, env), call(".has", [expr(e.item, env)])];
         case "union":
         case "exclude":
           return [atom(e.left, env), call(`.${e.kind}`, [expr(e.right, env)])];
