@@ -1728,10 +1728,13 @@ export const create = (externs: Externs, config: Config) => {
     return externs.base64url(externs.sha256(externs.asciiBytes(verifier)));
   };
 
-  /** 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する */
-  const codeLifetimeAllowed = (lifetime: Duration): boolean => {
-    // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
-    return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(600));
+  /** 認可の開始で、client_id からクライアントの登録内容を求める。登録内容が無ければ、リダイレクトしない失敗の理由を返す */
+  const registrationOf = (client: ClientId): $.Result<ClientRegistration, NoRedirectReason> => {
+    // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
+    if (!registeredClients.has(client)) {
+      return $.err<ClientRegistration, NoRedirectReason>(NoRedirectReason.UnknownClient);
+    }
+    return $.ok<ClientRegistration, NoRedirectReason>(registeredClients.get(client));
   };
 
   /** 設定で渡す認可リクエストの有効期間が、許す範囲にあるか判定する */
@@ -2198,19 +2201,11 @@ export const create = (externs: Externs, config: Config) => {
     return $.some<RedirectError>(RedirectError.InvalidRequest);
   };
 
-  /** client_id と redirect_uri が登録済みか検証し、不正ならリダイレクトしない失敗の理由を返す */
-  const checkDestination = (client: ClientId, uri: RedirectUri): $.Option<NoRedirectReason> => {
-    // session/destination/known-client: client_id が登録済みでなければ、リダイレクトしない
-    if (!registeredClients.has(client)) {
-      return $.some<NoRedirectReason>(NoRedirectReason.UnknownClient);
-    }
+  /** redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す */
+  const checkDestination = (registeredClient: ClientRegistration, uri: RedirectUri): $.Option<NoRedirectReason> => {
     // session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
-    if (registeredClients.get(client).redirectUris.some(
-      (registered) => redirectUriMatches(
-        effectiveApplicationType(registeredClients.get(client).applicationType),
-        registered,
-        uri
-      )
+    if (registeredClient.redirectUris.some(
+      (registered) => redirectUriMatches(effectiveApplicationType(registeredClient.applicationType), registered, uri)
     )) {
       return $.none<NoRedirectReason>();
     }
@@ -2649,9 +2644,9 @@ export const create = (externs: Externs, config: Config) => {
     binding: RequestBindingId,
     settings: OpSettings
   ): Started => {
-    const $1 = checkDestination(params.client, params.redirectUri);
+    const $1 = registrationOf(params.client);
     switch ($1.kind) {
-      case "Some": {
+      case "Err": {
         // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
         const reason = $1.value;
         return Started.of({
@@ -2672,12 +2667,13 @@ export const create = (externs: Externs, config: Config) => {
           code: $.none<Code>()
         });
       }
-      case "None": {
-        const $2 = parameterError(params);
+      case "Ok": {
+        const registration = $1.value;
+        const $2 = checkDestination(registration, params.redirectUri);
         switch ($2.kind) {
           case "Some": {
-            // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
-            const error = $2.value;
+            // session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
+            const reason_2 = $2.value;
             return Started.of({
               request: AuthRequest.of({
                 binding: binding,
@@ -2691,16 +2687,17 @@ export const create = (externs: Externs, config: Config) => {
                 nonce: params.nonce,
                 clientState: params.clientState,
                 expiresAt: requestExpiryAt(now),
-                state: RequestState.Failed(Failure.Redirected(error))
+                state: RequestState.Failed(Failure.NotRedirected(reason_2))
               }),
               code: $.none<Code>()
             });
           }
           case "None": {
-            const $3 = parsePrompt(params.prompt);
+            const $3 = parameterError(params);
             switch ($3.kind) {
-              case "Err": {
-                // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+              case "Some": {
+                // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーをリダイレクトで返す失敗にする
+                const error = $3.value;
                 return Started.of({
                   request: AuthRequest.of({
                     binding: binding,
@@ -2714,90 +2711,115 @@ export const create = (externs: Externs, config: Config) => {
                     nonce: params.nonce,
                     clientState: params.clientState,
                     expiresAt: requestExpiryAt(now),
-                    state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                    state: RequestState.Failed(Failure.Redirected(error))
                   }),
                   code: $.none<Code>()
                 });
               }
-              case "Ok": {
-                const prompts = $3.value;
-                if (hasPromptConflict(prompts)) {
-                  return Started.of({
-                    request: AuthRequest.of({
-                      binding: binding,
-                      client: params.client,
-                      redirectUri: params.redirectUri,
-                      scopes: requestedScopes(params.scope),
-                      prompts: prompts,
-                      maxAge: params.maxAge,
-                      idTokenHint: params.idTokenHint,
-                      codeChallenge: params.codeChallenge,
-                      nonce: params.nonce,
-                      clientState: params.clientState,
-                      expiresAt: requestExpiryAt(now),
-                      state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
-                    }),
-                    code: $.none<Code>()
-                  });
-                }
-                // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
-                if (($.equals(params.codeChallenge, $.none<CodeChallenge>())) &&
-                  pkceRequired(settings, registeredClients.get(params.client).authentication)) {
-                  return Started.of({
-                    request: AuthRequest.of({
-                      binding: binding,
-                      client: params.client,
-                      redirectUri: params.redirectUri,
-                      scopes: requestedScopes(params.scope),
-                      prompts: prompts,
-                      maxAge: params.maxAge,
-                      idTokenHint: params.idTokenHint,
-                      codeChallenge: params.codeChallenge,
-                      nonce: params.nonce,
-                      clientState: params.clientState,
-                      expiresAt: requestExpiryAt(now),
-                      state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
-                    }),
-                    code: $.none<Code>()
-                  });
-                }
-                const base = AuthRequest.of({
-                  binding: binding,
-                  client: params.client,
-                  redirectUri: params.redirectUri,
-                  scopes: requestedScopes(params.scope),
-                  prompts: prompts,
-                  maxAge: params.maxAge,
-                  idTokenHint: params.idTokenHint,
-                  codeChallenge: params.codeChallenge,
-                  nonce: params.nonce,
-                  clientState: params.clientState,
-                  expiresAt: requestExpiryAt(now),
-                  state: RequestState.Pending(initialPending)
-                });
-                // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
-                const $4 = authorize(base, initialPending, ctx, now);
+              case "None": {
+                const $4 = parsePrompt(params.prompt);
                 switch ($4.kind) {
-                  case "Waiting": {
-                    const pending = $4.value;
+                  case "Err": {
+                    // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
                     return Started.of({
-                      request: AuthRequest.of({ ...base, state: RequestState.Pending(pending) }),
+                      request: AuthRequest.of({
+                        binding: binding,
+                        client: params.client,
+                        redirectUri: params.redirectUri,
+                        scopes: requestedScopes(params.scope),
+                        prompts: $.ValueSet.of<Prompt>(),
+                        maxAge: params.maxAge,
+                        idTokenHint: params.idTokenHint,
+                        codeChallenge: params.codeChallenge,
+                        nonce: params.nonce,
+                        clientState: params.clientState,
+                        expiresAt: requestExpiryAt(now),
+                        state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                      }),
                       code: $.none<Code>()
                     });
                   }
-                  case "Granted": {
-                    const code = $4.value;
-                    return Started.of({
-                      request: AuthRequest.of({ ...base, state: RequestState.Issued(codeId) }),
-                      code: $.some<Code>(code)
+                  case "Ok": {
+                    const prompts = $4.value;
+                    if (hasPromptConflict(prompts)) {
+                      return Started.of({
+                        request: AuthRequest.of({
+                          binding: binding,
+                          client: params.client,
+                          redirectUri: params.redirectUri,
+                          scopes: requestedScopes(params.scope),
+                          prompts: prompts,
+                          maxAge: params.maxAge,
+                          idTokenHint: params.idTokenHint,
+                          codeChallenge: params.codeChallenge,
+                          nonce: params.nonce,
+                          clientState: params.clientState,
+                          expiresAt: requestExpiryAt(now),
+                          state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                        }),
+                        code: $.none<Code>()
+                      });
+                    }
+                    // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+                    if (($.equals(params.codeChallenge, $.none<CodeChallenge>())) &&
+                      pkceRequired(settings, registration.authentication)) {
+                      return Started.of({
+                        request: AuthRequest.of({
+                          binding: binding,
+                          client: params.client,
+                          redirectUri: params.redirectUri,
+                          scopes: requestedScopes(params.scope),
+                          prompts: prompts,
+                          maxAge: params.maxAge,
+                          idTokenHint: params.idTokenHint,
+                          codeChallenge: params.codeChallenge,
+                          nonce: params.nonce,
+                          clientState: params.clientState,
+                          expiresAt: requestExpiryAt(now),
+                          state: RequestState.Failed(Failure.Redirected(RedirectError.InvalidRequest))
+                        }),
+                        code: $.none<Code>()
+                      });
+                    }
+                    const base = AuthRequest.of({
+                      binding: binding,
+                      client: params.client,
+                      redirectUri: params.redirectUri,
+                      scopes: requestedScopes(params.scope),
+                      prompts: prompts,
+                      maxAge: params.maxAge,
+                      idTokenHint: params.idTokenHint,
+                      codeChallenge: params.codeChallenge,
+                      nonce: params.nonce,
+                      clientState: params.clientState,
+                      expiresAt: requestExpiryAt(now),
+                      state: RequestState.Pending(initialPending)
                     });
-                  }
-                  case "Rejected": {
-                    const failure = $4.value;
-                    return Started.of({
-                      request: AuthRequest.of({ ...base, state: RequestState.Failed(failure) }),
-                      code: $.none<Code>()
-                    });
+                    // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+                    const $5 = authorize(base, initialPending, ctx, now);
+                    switch ($5.kind) {
+                      case "Waiting": {
+                        const pending = $5.value;
+                        return Started.of({
+                          request: AuthRequest.of({ ...base, state: RequestState.Pending(pending) }),
+                          code: $.none<Code>()
+                        });
+                      }
+                      case "Granted": {
+                        const code = $5.value;
+                        return Started.of({
+                          request: AuthRequest.of({ ...base, state: RequestState.Issued(codeId) }),
+                          code: $.some<Code>(code)
+                        });
+                      }
+                      case "Rejected": {
+                        const failure = $5.value;
+                        return Started.of({
+                          request: AuthRequest.of({ ...base, state: RequestState.Failed(failure) }),
+                          code: $.none<Code>()
+                        });
+                      }
+                    }
                   }
                 }
               }
@@ -3865,6 +3887,12 @@ export const create = (externs: Externs, config: Config) => {
     return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(3600));
   };
 
+  /** 設定で渡す認可コードの有効期間が、許す範囲にあるか判定する */
+  const codeLifetimeAllowed = (lifetime: Duration): boolean => {
+    // session/config/code-lifetime: 認可コードの有効期間は、1秒以上10分以下とする
+    return ($.seconds(lifetime) > $.int(0)) && ($.seconds(lifetime) <= $.int(600));
+  };
+
   /** ログインの画面に、認証できるアカウントが決まっていれば必須として、ログイン済みが1つなら候補として渡す */
   const loginTargetOf = (
     hint: $.Option<AccountId>,
@@ -4924,7 +4952,7 @@ export const create = (externs: Externs, config: Config) => {
   $.requireConfig("endpoints", endpointsAllowed(endpoints));
   return {
     s256Challenge,
-    codeLifetimeAllowed,
+    registrationOf,
     requestLifetimeAllowed,
     requestExpiryAt,
     codeIdOf,
@@ -5028,6 +5056,7 @@ export const create = (externs: Externs, config: Config) => {
     userInfo,
     bearerErrorResponse,
     accessTokenLifetimeAllowed,
+    codeLifetimeAllowed,
     loginTargetOf,
     interactionScreen,
     failureResponse,

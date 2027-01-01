@@ -1,7 +1,7 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:673d2ca8c25fc9aa8ef4bf8ca13f4094cff524324c0f9bcc6007368096297e88
+- ハッシュ: sha256:795a16cbb50e8e5879eb6ef6693c845dc8dd34d031bfb25221b01dbea3a1361b
 - 要求 232 件、設計判断 112 件、制約 314 件、不変条件 55 件、変異 120 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
@@ -83,7 +83,7 @@
 - 節: 3.1.2.2 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequestValidation
 - 引用: The Authorization Server MUST validate the request received as follows: (原文を取得して照合した)
 - 適用する制約:
-  - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。
+  - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 registrationOf]。要求の一部だけを適用する。理由: client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。
   - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。
   - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。
 - 確認する不変条件:
@@ -2199,9 +2199,9 @@
 - 節: 4.1.2.1 https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2.1
 - 引用: the authorization server SHOULD inform the resource owner of the error and MUST NOT automatically redirect (原文を取得して照合した)
 - 適用する制約:
-  - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
+  - session/destination/known-client client_id が登録済みでなければ、リダイレクトしない [条件、関数 registrationOf]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
   - session/destination/registered-uri redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない [条件、関数 checkDestination]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
-  - session/destination/unreadable-client client_id を1つの値として読み取れなければ、UnknownClient の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は checkDestination が扱う。
+  - session/destination/unreadable-client client_id を1つの値として読み取れなければ、UnknownClient の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: client_id が欠落するか、形式が不正な場合だけを扱う。登録の有無は registrationOf が扱う。
   - session/destination/unreadable-redirect-uri client_id を読み取れて redirect_uri を1つの値として読み取れなければ、MismatchedRedirectUri の画面にする [match 全体、関数 readDestination]。要求の一部だけを適用する。理由: redirect_uri が欠落するか、形式が不正な場合だけを扱う。登録値との一致は checkDestination が扱う。
   - session/http/no-redirect 宛先を信頼できない失敗は、リダイレクトせずに返す [分岐の腕、関数 failureResponse]。要求どおりに適用する
   - session/start/destination-rejected 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする [分岐の腕、関数 startRequest]。要求の一部だけを適用する。理由: client_id と redirect_uri が登録値と一致しない場合だけを扱う。欠落と、重複と、形式が不正な場合は、readDestination が扱う。
