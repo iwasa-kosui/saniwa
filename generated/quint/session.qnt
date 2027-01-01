@@ -7340,6 +7340,9 @@ module session {
     | RequestState_Failed(_) => false
   })))
   
+  // 登録内容に含まれる値が残っても、openid が残らないリクエストは invalid_scope で失敗する
+  val reachScopeWithoutOpenidRejected = requests.keys().exists(request => (((requests.get(request).scopes.size() > 0) and not(requests.get(request).scopes.contains(Scope_Openid))) and (requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidScope)))))
+  
   // 同意した scope のクレームを UserInfo で返せる
   val reachUserInfoClaims = tokenValues.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock) {
     | Result_UserInfo_BearerError_Ok(info) => info.claims.contains("claim_email")

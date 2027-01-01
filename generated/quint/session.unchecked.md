@@ -1573,7 +1573,7 @@ scope ごとの同意。同意した範囲と異なる scope を求める2つ目
 
 ### clientScopes
 
-クライアントの登録内容による scope の制限。openid と profile だけを登録したクライアントが、登録内容に無い email を含む scope も求める
+クライアントの登録内容による scope の制限。openid と profile だけを登録したクライアントが、登録内容に無い email を含む scope と、openid を含まない scope も求める
 
 - accountIds: a1
 - browserIds: b1
@@ -1599,7 +1599,7 @@ scope ごとの同意。同意した範囲と異なる scope を求める2つ目
 - nonceChoices: なし
 - clientStateChoices: なし
 - responseTypeChoices: response_type_code
-- scopeChoices: scope_openid、scope_openid_profile、scope_openid_email
+- scopeChoices: scope_openid、scope_openid_profile、scope_openid_email、scope_profile
 - challengeMethodChoices: method_s256
 - requestObjectChoices: (式)
 - malformedChoices: (式)
@@ -1615,7 +1615,7 @@ scope ごとの同意。同意した範囲と異なる scope を求める2つ目
 - initialCookies: なし
 - 有効なアクション: startRequestAction、consentAction、completeAction、exchangeAction
 - 対象の不変条件: scopesWithinRegistration、consentRequired、tokenEndpointResponses
-- 到達確認: reachUnregisteredScopeDropped
+- 到達確認: reachUnregisteredScopeDropped、reachScopeWithoutOpenidRejected
 - 変異: ignoreClientScopes
 
 ### stolenCode
@@ -2170,7 +2170,7 @@ Cookie の無いブラウザで同時に開いた2つのタブ。認可の開始
 - tokenResponses: 該当するコードの無い交換は、評価器の単体テストで確認する。JSON への書き出しと ID Token の署名は扱わない
 - accessTokenUse: アカウント、ブラウザ、クライアント、リクエストは1個とする。アクセストークンの有効期間は1、時刻は 0 から 2 までとする。クレームの値と、アカウントの削除は確認していない。認可コードとアクセストークンの記録を消す操作は、モデルに含めない。記録を消した後の状態遷移は確認していない。認可コードの有効期間は2、アクセストークンの有効期間は1のため、トークンはコードの期限より長く残らない。このため、使用済みのコードの記録をコードの期限だけで消してよいとする誤りは、検出できない。この誤りと、未使用のコードの記録を消してよい時期は、評価器の単体テストで確認する。HTTP の層は未実装で、DSL から設計し直す
 - scopeConsent: アカウントとクライアントは1個とする。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む。時刻は進めない。一部の scope だけに同意する操作は無い
-- clientScopes: アカウント、ブラウザ、クライアント、リクエスト、コード、トークンは1個とする。時刻は進めない。openid を含まない scope の拒否と、登録内容の変更は扱わない。登録した全クライアントの scope が openid を含むことは、定数だけを読むためモデル検査では確認せず、単体テストで確認する
+- clientScopes: アカウント、ブラウザ、クライアント、リクエスト、コード、トークンは1個とする。時刻は進めない。openid が残らない要求は profile だけを選ぶ。登録内容の変更は扱わない。登録した全クライアントの scope が openid を含むことは、定数だけを読むためモデル検査では確認せず、単体テストで確認する
 - stolenCode: 被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みで、同意も済んでいる。攻撃者が運用するクライアントは c2 で、攻撃者は c2 の client_secret だけを知っている。時刻は進めない。クライアントの code_verifier は漏れないとする
 - codeInjection: 被害者 (a1、b1) と攻撃者 (a2、b2) はログイン済みで、同意も済んでいる。クライアントは、応答を待つセッションの code_verifier と自分の認証情報で交換する。state と nonce によるクライアント側の検証は、モデルに含めない。時刻は進めない
 - clientDocument: リクエストの開始の1手だけを探索する。コードの交換は clientDocumentExchange で扱う。client_id の URL は正しい2個の代表値だけを選ぶ。登録済みの client_id は、URL でない c1 だけを選ぶ。URL の条件、URL の client_id を登録した場合、文書の読み取りの上限、IP アドレスの別表記は、評価器の単体テストで確認する。文書の取得、名前の解決、TLS、キャッシュは外側の層の要求であり、確認していない。設定は Enabled だけを選ぶ。Disabled の場合は、評価器の単体テストで確認する。設定と登録内容はモデルの定数のため、認可の開始の後に設定か登録内容が変わる場合はモデルで検査せず、評価器の単体テストで確認する。正直なクライアントの client_id を名乗る文書に、攻撃者の redirect_uri は選ばない
@@ -2847,7 +2847,7 @@ scope ごとに、不変条件と到達確認を影響錐が近いものにま�
 
 - 生成物: session.clientScopes.1.qnt
   - 対象の不変条件: scopesWithinRegistration、consentRequired、tokenEndpointResponses
-  - 対象の到達確認: なし
+  - 対象の到達確認: reachScopeWithoutOpenidRejected
   - 残した状態変数: accounts、sessions、consents、requests、codes、tokens、clock、issuances、settings
   - 除いた状態変数: events、cancellations、grants、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   - 除いたアクション: なし

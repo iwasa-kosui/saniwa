@@ -469,6 +469,15 @@ export const reachNonOidcRejected = reach(
   requests.keys().exists("request", (rid) => redirectedWith(rid, "InvalidScope")),
 );
 
+export const reachScopeWithoutOpenidRejected = reach(
+  "reachScopeWithoutOpenidRejected",
+  "登録内容に含まれる値が残っても、openid が残らないリクエストは invalid_scope で失敗する",
+  requests.keys().exists("request", (rid) =>
+    requests.at(rid).get("scopes").size().gt(int(0))
+      .and(requests.at(rid).get("scopes").contains(Scope.of("Openid")).not())
+      .and(redirectedWith(rid, "InvalidScope"))),
+);
+
 const errorCodes: readonly (readonly [Parameters<typeof RedirectError.of>[0], string])[] = [
   ["InvalidRequest", "invalid_request"],
   ["LoginRequired", "login_required"],
@@ -1980,5 +1989,5 @@ export const reaches = [
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
   reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
   reachStateReturned, reachErrorWithState, reachSignedInIssuance, reachPendingExpired, reachIssuedExpired, reachFailedExpired,
-  reachRequestCookiesOverLimit, reachUnusableRequestCookies, reachUnregisteredScopeDropped, ...securityReaches,
+  reachRequestCookiesOverLimit, reachUnusableRequestCookies, reachUnregisteredScopeDropped, reachScopeWithoutOpenidRejected, ...securityReaches,
 ] as const;

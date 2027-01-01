@@ -58,6 +58,7 @@ import {
   reachReplayRevoked,
   reachSelectAccount,
   reachUnregisteredScopeDropped,
+  reachScopeWithoutOpenidRejected,
   scopesWithinRegistration,
   reachSelectLogin,
   reachSelectLoginConsent,
@@ -1008,21 +1009,21 @@ export const scopeConsent = defineScope({
 
 export const clientScopes = defineScope({
   name: "clientScopes",
-  summary: "クライアントの登録内容による scope の制限。openid と profile だけを登録したクライアントが、登録内容に無い email を含む scope も求める",
+  summary: "クライアントの登録内容による scope の制限。openid と profile だけを登録したクライアントが、登録内容に無い email を含む scope と、openid を含まない scope も求める",
   values: valuesOf({
     ...base,
     clients: ["c2"],
     uris: ["uri_callback_slash"],
     credentials: [["post", "secret_2"]],
-    scopes: ["openid", "openid profile", "openid email"],
+    scopes: ["openid", "openid profile", "openid email", "profile"],
     scenarios: [1],
   }),
   actions: [startRequestAction, consentAction, completeAction, exchangeAction],
   invariants: [scopesWithinRegistration, consentRequired, tokenEndpointResponses],
-  reaches: [reachUnregisteredScopeDropped],
+  reaches: [reachUnregisteredScopeDropped, reachScopeWithoutOpenidRejected],
   mutants: ["ignoreClientScopes"],
   excluded: [
-    "アカウント、ブラウザ、クライアント、リクエスト、コード、トークンは1個とする。時刻は進めない。openid を含まない scope の拒否と、登録内容の変更は扱わない。登録した全クライアントの scope が openid を含むことは、定数だけを読むためモデル検査では確認せず、単体テストで確認する",
+    "アカウント、ブラウザ、クライアント、リクエスト、コード、トークンは1個とする。時刻は進めない。openid が残らない要求は profile だけを選ぶ。登録内容の変更は扱わない。登録した全クライアントの scope が openid を含むことは、定数だけを読むためモデル検査では確認せず、単体テストで確認する",
   ],
 });
 

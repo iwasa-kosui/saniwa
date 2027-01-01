@@ -101,6 +101,7 @@ export const reachDepths: Readonly<Record<string, number>> = {
   reachStateReturned: 1,
   reachErrorWithState: 1,
   reachNonOidcRejected: 1,
+  reachScopeWithoutOpenidRejected: 1,
   reachInjectionWithoutPkce: 4,
   reachInjectionWithChosenChallenge: 4,
   reachDocumentRejected: 1,

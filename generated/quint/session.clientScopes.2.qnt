@@ -1,5 +1,5 @@
 module session {
-  // 検査範囲 clientScopes: クライアントの登録内容による scope の制限。openid と profile だけを登録したクライアントが、登録内容に無い email を含む scope も求める
+  // 検査範囲 clientScopes: クライアントの登録内容による scope の制限。openid と profile だけを登録したクライアントが、登録内容に無い email を含む scope と、openid を含まない scope も求める
   // 対象: 不変条件 なし。到達確認 reachUnregisteredScopeDropped
   // 影響錐の縮約で除いた状態変数: events、cancellations、issuances、grants、replayed、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
@@ -138,7 +138,7 @@ module session {
   pure val pkceChoices: Set[PkceRequirement] = Set(PkceRequirement_AllClients)
   pure val scenarioChoices: Set[int] = Set(1)
   pure val responseTypeChoices: Set[ResponseTypeParam] = Set("response_type_code")
-  pure val scopeChoices: Set[ScopeParam] = Set("scope_openid", "scope_openid_profile", "scope_openid_email")
+  pure val scopeChoices: Set[ScopeParam] = Set("scope_openid", "scope_openid_profile", "scope_openid_email", "scope_profile")
   pure val challengeMethodChoices: Set[ChallengeMethodParam] = Set("method_s256")
   pure val requestObjectChoices: Set[RequestObjectUse] = Set(RequestObjectUse_Absent)
   pure val malformedChoices: Set[bool] = Set(false)
