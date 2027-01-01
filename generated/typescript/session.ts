@@ -192,19 +192,24 @@ export const RequestState = {
   Failed: (value: Failure): RequestState => ({ kind: "Failed", value }),
 };
 
+export type RegistrationSource = "Preregistered" | "Document";
+export const RegistrationSource = { Preregistered: "Preregistered", Document: "Document" } as const;
+
 export type Consent = $.Brand<{
   readonly account: AccountId;
   readonly client: ClientId;
+  readonly source: RegistrationSource;
   readonly scope: ScopeToken;
 }, "Consent">;
 export const Consent = {
   of: (fields: $.Fields<Consent>): Consent =>
-    ({ account: fields.account, client: fields.client, scope: fields.scope } as Consent),
+    ({ account: fields.account, client: fields.client, source: fields.source, scope: fields.scope } as Consent),
 };
 
 export type AuthRequest = $.Brand<{
   readonly binding: RequestBindingId;
   readonly client: ClientId;
+  readonly source: RegistrationSource;
   readonly redirectUri: RedirectUri;
   readonly scopes: $.ValueSet<ScopeToken>;
   readonly prompts: $.ValueSet<Prompt>;
@@ -221,6 +226,7 @@ export const AuthRequest = {
     ({
       binding: fields.binding,
       client: fields.client,
+      source: fields.source,
       redirectUri: fields.redirectUri,
       scopes: fields.scopes,
       prompts: fields.prompts,
@@ -2949,6 +2955,43 @@ export const create = (externs: Externs, config: Config) => {
     return $.some<NoRedirectReason>(NoRedirectReason.MismatchedRedirectUri);
   };
 
+  /** 認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする */
+  const registrationSourceOf = (client: ClientId): RegistrationSource => {
+    // session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+    if (registeredClients.has(client)) {
+      return RegistrationSource.Preregistered;
+    }
+    return RegistrationSource.Document;
+  };
+
+  /** 認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する */
+  const registrationStillValid = (req: AuthRequest): boolean => {
+    // session/request/validity-by-source: リクエストが今も有効かは、開始時の出どころごとに判定する
+    const $1 = req.source;
+    switch ($1) {
+      case "Preregistered": {
+        // session/request/still-registered: 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+        if (registeredClients.has(req.client)) {
+          // session/request/registered-destination-kept: 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+          const $2 = checkDestination(registeredClients.get(req.client), req.redirectUri);
+          switch ($2.kind) {
+            case "Some": {
+              return false;
+            }
+            case "None": {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+      case "Document": {
+        // session/request/still-document: 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+        return usesMetadataDocument(req.client);
+      }
+    }
+  };
+
   /** prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する */
   const promptOfToken = (token: PromptToken): $.Option<Prompt> => {
     // session/prompt/value-none: none を prompt=none として解釈する
@@ -3247,18 +3290,21 @@ export const create = (externs: Externs, config: Config) => {
     return prompts.has(Prompt.Consent) && !done.has(Operation.Consent);
   };
 
-  /** 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する */
+  /** 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する */
   const consentMissing = (
     consents: $.ValueSet<Consent>,
     target: $.Option<AccountId>,
     client: ClientId,
+    source: RegistrationSource,
     scopes: $.ValueSet<ScopeToken>
   ): boolean => {
     switch (target.kind) {
       case "Some": {
         const account = target.value;
-        // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
-        return !scopes.every((scope) => consents.has(Consent.of({ account: account, client: client, scope: scope })));
+        // session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
+        return !scopes.every(
+          (scope) => consents.has(Consent.of({ account: account, client: client, source: source, scope: scope }))
+        );
       }
       case "None": {
         // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
@@ -3274,9 +3320,10 @@ export const create = (externs: Externs, config: Config) => {
     consents: $.ValueSet<Consent>,
     target: $.Option<AccountId>,
     client: ClientId,
+    source: RegistrationSource,
     scopes: $.ValueSet<ScopeToken>
   ): boolean => {
-    return consentPrompted(prompts, done) || consentMissing(consents, target, client, scopes);
+    return consentPrompted(prompts, done) || consentMissing(consents, target, client, source, scopes);
   };
 
   /** 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent */
@@ -3299,7 +3346,7 @@ export const create = (externs: Externs, config: Config) => {
       return Decision.NeedsOperation(Operation.Login);
     }
     // session/operation-order/consent: login の次に consent を判定する
-    if (needsConsent(prompts, done, ctx.consents, target, req.client, req.scopes)) {
+    if (needsConsent(prompts, done, ctx.consents, target, req.client, req.source, req.scopes)) {
       return Decision.NeedsOperation(Operation.Consent);
     }
     // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -3409,6 +3456,7 @@ export const create = (externs: Externs, config: Config) => {
           request: AuthRequest.of({
             binding: binding,
             client: params.client,
+            source: registrationSourceOf(params.client),
             redirectUri: params.redirectUri,
             scopes: requestedScopes(params.scope),
             prompts: $.ValueSet.of<Prompt>(),
@@ -3434,6 +3482,7 @@ export const create = (externs: Externs, config: Config) => {
               request: AuthRequest.of({
                 binding: binding,
                 client: params.client,
+                source: registrationSourceOf(params.client),
                 redirectUri: params.redirectUri,
                 scopes: requestedScopes(params.scope),
                 prompts: $.ValueSet.of<Prompt>(),
@@ -3458,6 +3507,7 @@ export const create = (externs: Externs, config: Config) => {
                   request: AuthRequest.of({
                     binding: binding,
                     client: params.client,
+                    source: registrationSourceOf(params.client),
                     redirectUri: params.redirectUri,
                     scopes: requestedScopes(params.scope),
                     prompts: $.ValueSet.of<Prompt>(),
@@ -3481,6 +3531,7 @@ export const create = (externs: Externs, config: Config) => {
                       request: AuthRequest.of({
                         binding: binding,
                         client: params.client,
+                        source: registrationSourceOf(params.client),
                         redirectUri: params.redirectUri,
                         scopes: requestedScopes(params.scope),
                         prompts: $.ValueSet.of<Prompt>(),
@@ -3504,6 +3555,7 @@ export const create = (externs: Externs, config: Config) => {
                         request: AuthRequest.of({
                           binding: binding,
                           client: params.client,
+                          source: registrationSourceOf(params.client),
                           redirectUri: params.redirectUri,
                           scopes: requestedScopes(params.scope),
                           prompts: prompts,
@@ -3527,6 +3579,7 @@ export const create = (externs: Externs, config: Config) => {
                         request: AuthRequest.of({
                           binding: binding,
                           client: params.client,
+                          source: registrationSourceOf(params.client),
                           redirectUri: params.redirectUri,
                           scopes: requestedScopes(params.scope),
                           prompts: prompts,
@@ -3546,6 +3599,7 @@ export const create = (externs: Externs, config: Config) => {
                     const base = AuthRequest.of({
                       binding: binding,
                       client: params.client,
+                      source: registrationSourceOf(params.client),
                       redirectUri: params.redirectUri,
                       scopes: requestedScopes(params.scope),
                       prompts: prompts,
@@ -3607,7 +3661,7 @@ export const create = (externs: Externs, config: Config) => {
     return now < req.expiresAt;
   };
 
-  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける */
   const acceptOperation = (
     req: AuthRequest,
     presented: $.Option<RequestBindingId>,
@@ -3619,6 +3673,9 @@ export const create = (externs: Externs, config: Config) => {
       return $.err<PendingState, Refusal>(Refusal.WrongBrowser);
     }
     if (!requestFresh(req, now)) {
+      return $.err<PendingState, Refusal>(Refusal.NotPending);
+    }
+    if (!registrationStillValid(req)) {
       return $.err<PendingState, Refusal>(Refusal.NotPending);
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -3834,7 +3891,9 @@ export const create = (externs: Externs, config: Config) => {
                 Context.of({
                   ...ctx,
                   consents: ctx.consents.union(
-                    req.scopes.map((scope) => Consent.of({ account: target, client: req.client, scope: scope }))
+                    req.scopes.map(
+                      (scope) => Consent.of({ account: target, client: req.client, source: req.source, scope: scope })
+                    )
                   )
                 }),
                 target,
@@ -3900,6 +3959,9 @@ export const create = (externs: Externs, config: Config) => {
     if (!requestFresh(req, now)) {
       return $.err<AuthRequest, Refusal>(Refusal.NotPending);
     }
+    if (!registrationStillValid(req)) {
+      return $.err<AuthRequest, Refusal>(Refusal.NotPending);
+    }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
     const $1 = req.state;
     switch ($1.kind) {
@@ -3930,6 +3992,9 @@ export const create = (externs: Externs, config: Config) => {
       return $.err<Started, Refusal>(Refusal.WrongBrowser);
     }
     if (!requestFresh(req, now)) {
+      return $.err<Started, Refusal>(Refusal.NotPending);
+    }
+    if (!registrationStillValid(req)) {
       return $.err<Started, Refusal>(Refusal.NotPending);
     }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -4793,7 +4858,33 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める */
+  /** 操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する */
+  const registrationWithdrawn = (req: AuthRequest): boolean => {
+    // session/response/withdrawn-by-state: 発行済みのリクエストの応答は、クライアントの有効性で変えない
+    const $1 = req.state;
+    switch ($1.kind) {
+      case "Pending": {
+        return !registrationStillValid(req);
+      }
+      case "Issued": {
+        return false;
+      }
+      case "Failed": {
+        const failure = $1.value;
+        // session/response/withdrawn-redirect: 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+        switch (failure.kind) {
+          case "Redirected": {
+            return !registrationStillValid(req);
+          }
+          case "NotRedirected": {
+            return false;
+          }
+        }
+      }
+    }
+  };
+
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める */
   const authorizationResponse = (input: AuthorizationResponseInput): AuthorizationResponse => {
     const $1 = availableRequest(input.request, input.now);
     switch ($1.kind) {
@@ -4801,54 +4892,61 @@ export const create = (externs: Externs, config: Config) => {
         const req = $1.value;
         // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
         if (originMatches(input.presented, req)) {
-          // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-          const $2 = req.state;
-          switch ($2.kind) {
-            case "Pending": {
-              const pending = $2.value;
-              // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
-              const $3 = nextOperation(req, pending, input.context, input.now);
-              switch ($3.kind) {
-                case "NeedsOperation": {
-                  const needed = $3.value;
-                  return AuthorizationResponse.Interact(
-                    InteractionPage.of({
-                      status: successStatus,
-                      client: req.client,
-                      discovered: clientPresentation(req.client, req.redirectUri),
-                      screen: interactionScreen(needed, req, pending, input.context),
-                      refusal: input.refusal
-                    })
-                  );
-                }
-                case "Ready": {
-                  return AuthorizationResponse.Complete;
-                }
-              }
-            }
-            case "Issued": {
-              const codeId = $2.value;
-              const $4 = input.issued;
-              switch ($4.kind) {
-                case "Some": {
-                  const code = $4.value;
-                  // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-                  if (codeIdOf(code) === codeId) {
-                    return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.CodeIssued(code)));
+          const answered = ((): AuthorizationResponse => {
+            // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+            const $2 = req.state;
+            switch ($2.kind) {
+              case "Pending": {
+                const pending = $2.value;
+                // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+                const $3 = nextOperation(req, pending, input.context, input.now);
+                switch ($3.kind) {
+                  case "NeedsOperation": {
+                    const needed = $3.value;
+                    return AuthorizationResponse.Interact(
+                      InteractionPage.of({
+                        status: successStatus,
+                        client: req.client,
+                        discovered: clientPresentation(req.client, req.redirectUri),
+                        screen: interactionScreen(needed, req, pending, input.context),
+                        refusal: input.refusal
+                      })
+                    );
                   }
-                  return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
-                }
-                case "None": {
-                  // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-                  return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
+                  case "Ready": {
+                    return AuthorizationResponse.Complete;
+                  }
                 }
               }
+              case "Issued": {
+                const codeId = $2.value;
+                const $4 = input.issued;
+                switch ($4.kind) {
+                  case "Some": {
+                    const code = $4.value;
+                    // session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+                    if (codeIdOf(code) === codeId) {
+                      return AuthorizationResponse.Redirect(redirectOf(req, AuthorizationResult.CodeIssued(code)));
+                    }
+                    return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
+                  }
+                  case "None": {
+                    // session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
+                    return AuthorizationResponse.ShowError(errorPage(PageReason.AlreadyCompleted));
+                  }
+                }
+              }
+              case "Failed": {
+                const failure = $2.value;
+                return failureResponse(req, failure);
+              }
             }
-            case "Failed": {
-              const failure = $2.value;
-              return failureResponse(req, failure);
-            }
+          })();
+          // session/response/registration-withdrawn: 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+          if (registrationWithdrawn(req)) {
+            return AuthorizationResponse.ShowError(errorPage(PageReason.UnknownClient));
           }
+          return answered;
         }
         return AuthorizationResponse.ShowError(errorPage(PageReason.UnknownRequest));
       }
@@ -5828,6 +5926,8 @@ export const create = (externs: Externs, config: Config) => {
     challengeMethodSupported,
     parameterError,
     checkDestination,
+    registrationSourceOf,
+    registrationStillValid,
     promptOfToken,
     parsePrompt,
     hasPromptConflict,
@@ -5904,6 +6004,7 @@ export const create = (externs: Externs, config: Config) => {
     interactionScreen,
     failureResponse,
     availableRequest,
+    registrationWithdrawn,
     authorizationResponse,
     requestCookieOf,
     requestCookieLimitAllowed,

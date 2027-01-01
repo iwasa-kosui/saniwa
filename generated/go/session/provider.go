@@ -1118,6 +1118,37 @@ func (p *Provider) CheckDestination(
 	return value.Some(NoRedirectReasonMismatchedRedirectUri)
 }
 
+// RegistrationSourceOf: 認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする
+func (p *Provider) RegistrationSourceOf(client ClientId) RegistrationSource {
+	// session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+	if p.config.RegisteredClients.Has(client) {
+		return RegistrationSourcePreregistered
+	}
+	return RegistrationSourceDocument
+}
+
+// RegistrationStillValid: 認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する
+func (p *Provider) RegistrationStillValid(req AuthRequest) bool {
+	// session/request/validity-by-source: リクエストが今も有効かは、開始時の出どころごとに判定する
+	switch source := req.Source; source {
+	case RegistrationSourcePreregistered:
+		// session/request/still-registered: 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+		if p.config.RegisteredClients.Has(req.Client) {
+			// session/request/registered-destination-kept: 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+			if p.CheckDestination(p.config.RegisteredClients.Get(req.Client), req.RedirectUri).IsSome() {
+				return false
+			}
+			return true
+		}
+		return false
+	case RegistrationSourceDocument:
+		// session/request/still-document: 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+		return p.UsesMetadataDocument(req.Client)
+	default:
+		panic(value.Unexpected(source))
+	}
+}
+
 // PromptOfToken: prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する
 func (p *Provider) PromptOfToken(token PromptToken) value.Option[Prompt] {
 	// session/prompt/value-none: none を prompt=none として解釈する
@@ -1361,17 +1392,18 @@ func (p *Provider) ConsentPrompted(prompts value.Set[Prompt], done value.Set[Ope
 	return prompts.Has(PromptConsent) && !done.Has(OperationConsent)
 }
 
-// ConsentMissing: 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
+// ConsentMissing: 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する
 func (p *Provider) ConsentMissing(
 	consents value.Set[Consent],
 	target value.Option[AccountId],
 	client ClientId,
+	source RegistrationSource,
 	scopes value.Set[ScopeToken],
 ) bool {
 	if account, ok := target.Get(); ok {
-		// session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+		// session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
 		return !scopes.ForAll(func(scope ScopeToken) bool {
-			return consents.Has(Consent{Account: account, Client: client, Scope: scope})
+			return consents.Has(Consent{Account: account, Client: client, Source: source, Scope: scope})
 		})
 	}
 	// session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
@@ -1385,9 +1417,10 @@ func (p *Provider) NeedsConsent(
 	consents value.Set[Consent],
 	target value.Option[AccountId],
 	client ClientId,
+	source RegistrationSource,
 	scopes value.Set[ScopeToken],
 ) bool {
-	return p.ConsentPrompted(prompts, done) || p.ConsentMissing(consents, target, client, scopes)
+	return p.ConsentPrompted(prompts, done) || p.ConsentMissing(consents, target, client, source, scopes)
 }
 
 // NextOperation: 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
@@ -1410,7 +1443,7 @@ func (p *Provider) NextOperation(req AuthRequest, pending PendingState, ctx Cont
 		return DecisionNeedsOperation{OperationLogin}
 	}
 	// session/operation-order/consent: login の次に consent を判定する
-	if p.NeedsConsent(prompts, done, ctx.Consents, target, req.Client, req.Scopes) {
+	if p.NeedsConsent(prompts, done, ctx.Consents, target, req.Client, req.Source, req.Scopes) {
 		return DecisionNeedsOperation{OperationConsent}
 	}
 	// session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -1512,6 +1545,7 @@ func (p *Provider) StartRequest(
 			Request: AuthRequest{
 				Binding:       binding,
 				Client:        params.Client,
+				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       value.SetOf[Prompt](),
@@ -1532,6 +1566,7 @@ func (p *Provider) StartRequest(
 			Request: AuthRequest{
 				Binding:       binding,
 				Client:        params.Client,
+				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       value.SetOf[Prompt](),
@@ -1552,6 +1587,7 @@ func (p *Provider) StartRequest(
 			Request: AuthRequest{
 				Binding:       binding,
 				Client:        params.Client,
+				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       value.SetOf[Prompt](),
@@ -1573,6 +1609,7 @@ func (p *Provider) StartRequest(
 			Request: AuthRequest{
 				Binding:       binding,
 				Client:        params.Client,
+				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       value.SetOf[Prompt](),
@@ -1592,6 +1629,7 @@ func (p *Provider) StartRequest(
 			Request: AuthRequest{
 				Binding:       binding,
 				Client:        params.Client,
+				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       prompts,
@@ -1613,6 +1651,7 @@ func (p *Provider) StartRequest(
 			Request: AuthRequest{
 				Binding:       binding,
 				Client:        params.Client,
+				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
 				Scopes:        p.RequestedScopes(params.Scope),
 				Prompts:       prompts,
@@ -1630,6 +1669,7 @@ func (p *Provider) StartRequest(
 	base := AuthRequest{
 		Binding:       binding,
 		Client:        params.Client,
+		Source:        p.RegistrationSourceOf(params.Client),
 		RedirectUri:   params.RedirectUri,
 		Scopes:        p.RequestedScopes(params.Scope),
 		Prompts:       prompts,
@@ -1672,7 +1712,7 @@ func (p *Provider) RequestFresh(req AuthRequest, now value.Int) bool {
 	return now.Less(req.ExpiresAt)
 }
 
-// AcceptOperation: 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける
+// AcceptOperation: 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける
 func (p *Provider) AcceptOperation(
 	req AuthRequest,
 	presented value.Option[RequestBindingId],
@@ -1684,6 +1724,9 @@ func (p *Provider) AcceptOperation(
 		return value.Err[PendingState](RefusalWrongBrowser)
 	}
 	if !p.RequestFresh(req, now) {
+		return value.Err[PendingState](RefusalNotPending)
+	}
+	if !p.RegistrationStillValid(req) {
 		return value.Err[PendingState](RefusalNotPending)
 	}
 	// session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -1855,7 +1898,7 @@ func (p *Provider) GiveConsent(
 				ctx.WithConsents(
 					ctx.Consents.Union(
 						value.MapSet(req.Scopes, func(scope ScopeToken) Consent {
-							return Consent{Account: target, Client: req.Client, Scope: scope}
+							return Consent{Account: target, Client: req.Client, Source: req.Source, Scope: scope}
 						}),
 					),
 				),
@@ -1907,6 +1950,9 @@ func (p *Provider) CancelRequest(
 	if !p.RequestFresh(req, now) {
 		return value.Err[AuthRequest](RefusalNotPending)
 	}
+	if !p.RegistrationStillValid(req) {
+		return value.Err[AuthRequest](RefusalNotPending)
+	}
 	// session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
 	switch state := req.State.(type) {
 	case RequestStatePending:
@@ -1933,6 +1979,9 @@ func (p *Provider) CompleteRequest(
 		return value.Err[Started](RefusalWrongBrowser)
 	}
 	if !p.RequestFresh(req, now) {
+		return value.Err[Started](RefusalNotPending)
+	}
+	if !p.RegistrationStillValid(req) {
 		return value.Err[Started](RefusalNotPending)
 	}
 	// session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -2667,50 +2716,81 @@ func (p *Provider) AvailableRequest(request value.Option[AuthRequest], now value
 	return value.None[AuthRequest]()
 }
 
-// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
+// RegistrationWithdrawn: 操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する
+func (p *Provider) RegistrationWithdrawn(req AuthRequest) bool {
+	// session/response/withdrawn-by-state: 発行済みのリクエストの応答は、クライアントの有効性で変えない
+	switch state := req.State.(type) {
+	case RequestStatePending:
+		return !p.RegistrationStillValid(req)
+	case RequestStateIssued:
+		return false
+	case RequestStateFailed:
+		failure := state.Value
+		// session/response/withdrawn-redirect: 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+		switch failure2 := failure.(type) {
+		case FailureRedirected:
+			return !p.RegistrationStillValid(req)
+		case FailureNotRedirected:
+			return false
+		default:
+			panic(value.Unexpected(failure2))
+		}
+	default:
+		panic(value.Unexpected(state))
+	}
+}
+
+// AuthorizationResponse: 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
 func (p *Provider) AuthorizationResponse(input AuthorizationResponseInput) AuthorizationResponse {
 	if req, ok := p.AvailableRequest(input.Request, input.Now).Get(); ok {
 		// session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
 		if p.OriginMatches(input.Presented, req) {
-			// session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-			switch state := req.State.(type) {
-			case RequestStatePending:
-				pending := state.Value
-				// session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
-				switch decision := p.NextOperation(req, pending, input.Context, input.Now).(type) {
-				case DecisionNeedsOperation:
-					needed := decision.Value
-					return AuthorizationResponseInteract{
-						InteractionPage{
-							Status:     successStatus,
-							Client:     req.Client,
-							Discovered: p.ClientPresentation(req.Client, req.RedirectUri),
-							Screen:     p.InteractionScreen(needed, req, pending, input.Context),
-							Refusal:    input.Refusal,
-						},
+			var answered AuthorizationResponse = func() AuthorizationResponse {
+				// session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
+				switch state := req.State.(type) {
+				case RequestStatePending:
+					pending := state.Value
+					// session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
+					switch decision := p.NextOperation(req, pending, input.Context, input.Now).(type) {
+					case DecisionNeedsOperation:
+						needed := decision.Value
+						return AuthorizationResponseInteract{
+							InteractionPage{
+								Status:     successStatus,
+								Client:     req.Client,
+								Discovered: p.ClientPresentation(req.Client, req.RedirectUri),
+								Screen:     p.InteractionScreen(needed, req, pending, input.Context),
+								Refusal:    input.Refusal,
+							},
+						}
+					case DecisionReady:
+						return AuthorizationResponseComplete{}
+					default:
+						panic(value.Unexpected(decision))
 					}
-				case DecisionReady:
-					return AuthorizationResponseComplete{}
-				default:
-					panic(value.Unexpected(decision))
-				}
-			case RequestStateIssued:
-				codeId := state.Value
-				if code, ok := input.Issued.Get(); ok {
-					// session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
-					if value.Equal(p.CodeIdOf(code), codeId) {
-						return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{code})}
+				case RequestStateIssued:
+					codeId := state.Value
+					if code, ok := input.Issued.Get(); ok {
+						// session/http/issued-code: 返す認可コードは、このリクエストに発行したものに限る
+						if value.Equal(p.CodeIdOf(code), codeId) {
+							return AuthorizationResponseRedirect{p.RedirectOf(req, AuthorizationResultCodeIssued{code})}
+						}
+						return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
 					}
+					// session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
 					return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
+				case RequestStateFailed:
+					failure := state.Value
+					return p.FailureResponse(req, failure)
+				default:
+					panic(value.Unexpected(state))
 				}
-				// session/http/already-completed: 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
-				return AuthorizationResponseShowError{p.ErrorPage(PageReasonAlreadyCompleted)}
-			case RequestStateFailed:
-				failure := state.Value
-				return p.FailureResponse(req, failure)
-			default:
-				panic(value.Unexpected(state))
+			}()
+			// session/response/registration-withdrawn: 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+			if p.RegistrationWithdrawn(req) {
+				return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownClient)}
 			}
+			return answered
 		}
 		return AuthorizationResponseShowError{p.ErrorPage(PageReasonUnknownRequest)}
 	}

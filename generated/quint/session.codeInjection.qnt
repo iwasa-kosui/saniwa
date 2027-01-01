@@ -24,8 +24,9 @@ module session {
   type CodeState = | CodeState_Issued | CodeState_Used(TokenId)
   type Authentication = { account: AccountId, at: int }
   type PendingState = { selected: Option_AccountId, done: Set[Operation], authenticated: Option_Authentication }
-  type Consent = { account: AccountId, client: ClientId, scope: ScopeToken }
-  type AuthRequest = { binding: RequestBindingId, client: ClientId, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
+  type RegistrationSource = | RegistrationSource_Preregistered | RegistrationSource_Document
+  type Consent = { account: AccountId, client: ClientId, source: RegistrationSource, scope: ScopeToken }
+  type AuthRequest = { binding: RequestBindingId, client: ClientId, source: RegistrationSource, redirectUri: RedirectUri, scopes: Set[ScopeToken], prompts: Set[Prompt], maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge }
   type StartParams = { browser: BrowserId, client: ClientId, redirectUri: RedirectUri, prompt: PromptParam, maxAge: Option_Duration, idTokenHint: Option_AccountId, codeChallenge: Option_CodeChallenge, challengeMethod: ChallengeMethodParam, responseType: ResponseTypeParam, scope: ScopeParam, requestObject: RequestObjectUse, malformed: bool, document: Option_DocumentResponse }
   type Code = { account: AccountId, client: ClientId, redirectUri: RedirectUri, codeChallenge: Option_CodeChallenge, expiresAt: int, state: CodeState }
   type Token = { present: bool }
@@ -662,6 +663,12 @@ module session {
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
   pure def checkDestination(registeredClient: ClientRegistration, uri: RedirectUri): Option_NoRedirectReason = if (registeredClient.redirectUris.exists(registered => redirectUriMatches(effectiveApplicationType(registeredClient.applicationType), registered, uri))) Option_NoRedirectReason_None else Option_NoRedirectReason_Some(NoRedirectReason_MismatchedRedirectUri)
   
+  // 認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする
+  // 制約 session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+  //   出典: saniwa/client-document/registration-source 設計判断
+  //   出典: saniwa/client-document/registered-first 設計判断
+  pure def registrationSourceOf(client: ClientId): RegistrationSource = if (registeredClients.keys().contains(client)) RegistrationSource_Preregistered else RegistrationSource_Document
+  
   // prompt を空白区切りで分解し、未知の値があれば拒否する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   // 制約 session/prompt/unknown-value-rejected: 理解できない prompt の値は、無視せずエラーにする
@@ -799,19 +806,21 @@ module session {
   //   出典: oidc-core/prompt-consent/ask OpenID Connect Core 1.0 3.1.2.1 (SHOULD)
   pure def consentPrompted(prompts: Set[Prompt], done: Set[Operation]): bool = (prompts.contains(Prompt_Consent) and not(done.contains(Operation_Consent)))
   
-  // 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
+  // 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する
   // 制約 session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
   //   出典: saniwa/target/undetermined-needs-login 設計判断
-  // 制約 session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+  // 制約 session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
   //   出典: oauth-cimd/prior-decision/scope OAuth Client ID Metadata Document 10.12 (MUST)
+  //   出典: rfc6749/client-impersonation/repeated-requests RFC 6749 10.2 (SHOULD NOT)
   //   出典: saniwa/consent/required-without-record 設計判断
-  pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId, scopes: Set[ScopeToken]): bool = match target {
-    | Option_AccountId_Some(account) => not(scopes.forall(scope => consents.contains({ account: account, client: client, scope: scope })))
+  //   出典: saniwa/client-document/registration-source 設計判断
+  pure def consentMissing(consents: Set[Consent], target: Option_AccountId, client: ClientId, source: RegistrationSource, scopes: Set[ScopeToken]): bool = match target {
+    | Option_AccountId_Some(account) => not(scopes.forall(scope => consents.contains({ account: account, client: client, source: source, scope: scope })))
     | Option_AccountId_None => true
   }
   
   // 同意が必要か判定する
-  pure def needsConsent(prompts: Set[Prompt], done: Set[Operation], consents: Set[Consent], target: Option_AccountId, client: ClientId, scopes: Set[ScopeToken]): bool = (consentPrompted(prompts, done) or consentMissing(consents, target, client, scopes))
+  pure def needsConsent(prompts: Set[Prompt], done: Set[Operation], consents: Set[Consent], target: Option_AccountId, client: ClientId, source: RegistrationSource, scopes: Set[ScopeToken]): bool = (consentPrompted(prompts, done) or consentMissing(consents, target, client, source, scopes))
   
   // 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
   // 制約 session/operation-order/create: create を最初に判定する
@@ -835,7 +844,7 @@ module session {
           val pool = candidates(req.idTokenHint, pending.selected, loggedIn)
           {
             val target = soleCandidate(pool)
-            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, selectableAccounts(req.idTokenHint, loggedIn))) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, pending, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client, req.scopes)) Decision_NeedsOperation(Operation_Consent) else match target {
+            if (needsCreate(prompts, done)) Decision_NeedsOperation(Operation_Create) else if (needsSelect(prompts, done, pool, selectableAccounts(req.idTokenHint, loggedIn))) Decision_NeedsOperation(Operation_SelectAccount) else if (needsLogin(prompts, pending, target, ctx.session, req.maxAge, now)) Decision_NeedsOperation(Operation_Login) else if (needsConsent(prompts, done, ctx.consents, target, req.client, req.source, req.scopes)) Decision_NeedsOperation(Operation_Consent) else match target {
               | Option_AccountId_Some(account) => Decision_Ready(account)
               | Option_AccountId_None => Decision_NeedsOperation(Operation_Login)
             }
@@ -888,15 +897,15 @@ module session {
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match registrationOf(params.client, params.document) {
-    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
+    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
     | Result_ClientRegistration_NoRedirectReason_Ok(registration) => match checkDestination(registration, params.redirectUri) {
-        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
+        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
         | Option_NoRedirectReason_None => match parameterError(params) {
-            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
+            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
             | Option_RedirectError_None => match parsePrompt(params.prompt) {
-                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
-                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None } else {
-                    val base = { binding: binding, client: params.client, redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }
+                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None }
+                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }, code: Option_Code_None } else {
+                    val base = { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge }
                     match authorize(base, initialPending, ctx, now) {
                       | Authorization_Waiting(pending) => { request: base, code: Option_Code_None }
                       | Authorization_Granted(code) => { request: base, code: Option_Code_Some(code) }
@@ -1016,7 +1025,7 @@ module session {
     nondet pkce = pkceChoices.oneOf()
     all {
       sessions' = browserIds.filter(candidate => (((candidate == "b1") and (scenario >= 1)) or ((candidate == "b2") and (scenario >= 5)))).mapBy(browser => if ((browser == "b2")) Map(("a2", 0)) else if ((scenario == 2)) Map(("a1", 0), ("a2", 0)) else Map(("a1", 0))),
-      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c3", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "c2", scope: "scope_token_openid" }, { account: "a2", client: "c2", scope: "scope_token_openid" }, { account: "a1", client: "c4", scope: "scope_token_openid" }, { account: "a2", client: "c4", scope: "scope_token_openid" }) else if ((scenario == 6)) Set({ account: "a1", client: "c1", scope: "scope_token_openid" }, { account: "a2", client: "c1", scope: "scope_token_openid" }, { account: "a1", client: "client_document", scope: "scope_token_openid" }, { account: "a2", client: "client_document", scope: "scope_token_openid" }, { account: "a2", client: "attacker_document", scope: "scope_token_openid" }) else Set(),
+      consents' = if ((scenario == 1)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 2)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 4)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c2", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c3", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c4", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 5)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c2", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c2", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "c4", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c4", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else if ((scenario == 6)) Set({ account: "a1", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a2", client: "c1", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }, { account: "a1", client: "client_document", source: RegistrationSource_Document, scope: "scope_token_openid" }, { account: "a2", client: "client_document", source: RegistrationSource_Document, scope: "scope_token_openid" }, { account: "a2", client: "attacker_document", source: RegistrationSource_Document, scope: "scope_token_openid" }, { account: "a1", client: "attacker_document", source: RegistrationSource_Preregistered, scope: "scope_token_openid" }) else Set(),
       requests' = Map(),
       codes' = Map(),
       tokens' = Map(),

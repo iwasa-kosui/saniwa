@@ -11,7 +11,7 @@ import {
   ApplicationType, AuthorizationCode, AuthorizationResponseInput, ChallengeMethodParam, ClientDocument, ClientId, ClientPresentation, CodeChallenge, Consent, DocumentAuthMethod, DocumentCredential, DocumentGrantType,
   DocumentResponseType, Failure, NoRedirectReason, PageReason, PromptParam, Refusal, RequestId, RequestObjectUse, RequestState, ResponseTypeParam, ScopeParam, ScopeToken, StartParams, UriHost, UriScheme,
 } from "./types.ts";
-import { attackerGrants, browserIds, cancellations, clock, codes, consents, contextOf, failedOperations, grants, issuances, requests, sessionOf, submissions, tokens } from "./world.ts";
+import { attackerGrants, browserIds, cancellations, clock, codes, consents, contextOf, expectedSourceOf, failedOperations, grants, issuances, requests, sessionOf, submissions, tokens } from "./world.ts";
 
 type BoolX = ReturnType<typeof bool>;
 type ClientX = ReturnType<typeof ClientId.lit>;
@@ -116,7 +116,7 @@ const failed = (rid: RequestX): BoolX =>
 
 const silentlyAuthorized = (submitted: SubmittedX): BoolX =>
   sessionOf(submitted.get("browser")).keys().exists("account", (account) =>
-    consents.contains(Consent.make({ account, client: submitted.get("client"), scope: ScopeToken.lit("openid") })));
+    consents.contains(Consent.make({ account, client: submitted.get("client"), source: expectedSourceOf(submitted.get("client")), scope: ScopeToken.lit("openid") })));
 
 const parametersAccepted = (submitted: SubmittedX): BoolX =>
   submitted.get("malformed").not()

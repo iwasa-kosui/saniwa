@@ -52,6 +52,7 @@ import saniwa.session.IdTokenClaims;
 import saniwa.session.OpSettings;
 import saniwa.session.PkceRequirement;
 import saniwa.session.RedirectUri;
+import saniwa.session.RegistrationSource;
 import saniwa.session.ServerUri;
 import saniwa.session.ScopeToken;
 import saniwa.session.SessionProvider;
@@ -368,7 +369,7 @@ public final class Harness {
       rejects("ValueMap が null の値を拒否する", npe, () -> ValueMap.copyOf(nullValue));
       rejects("ValueMap.put が null を拒否する", npe, () -> ValueMap.<AccountId, Long>ofEntries().put(account, null));
       rejects("ValueSet.map が null を拒否する", npe, () -> ValueSet.of(account).map(x -> null));
-      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null, ScopeToken.of("openid")));
+      rejects("レコードが null を拒否する", npe, () -> new Consent(account, null, RegistrationSource.PREREGISTERED, ScopeToken.of("openid")));
       rejects("値の型が null を拒否する", IllegalArgumentException.class, () -> AccountId.of(null));
       // 設定の検査が使う URI の解釈だけは、正しく動かす
       Externs standard = new StandardExterns();
@@ -415,8 +416,8 @@ public final class Harness {
 
     private void equality() {
       AccountId account = AccountId.of("a1");
-      Consent consent = new Consent(account, ClientId.of("c1"), ScopeToken.of("openid"));
-      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"), ScopeToken.of("openid"))).size() == 1);
+      Consent consent = new Consent(account, ClientId.of("c1"), RegistrationSource.PREREGISTERED, ScopeToken.of("openid"));
+      check("レコードを値で比較する", ValueSet.of(consent, new Consent(AccountId.of("a1"), ClientId.of("c1"), RegistrationSource.PREREGISTERED, ScopeToken.of("openid"))).size() == 1);
       check("入れ子の集合を順序によらず比較する", ValueSet.of(ValueSet.of(1L, 2L)).equals(ValueSet.of(ValueSet.of(2L, 1L))));
       check("集合のハッシュが順序によらない", ValueSet.of(1L, 2L).hashCode() == ValueSet.of(2L, 1L).hashCode());
       check("Map を順序によらず比較する", ValueMap.ofEntries(Map.entry(1L, 1L), Map.entry(2L, 2L)).equals(ValueMap.ofEntries(Map.entry(2L, 2L), Map.entry(1L, 1L))));

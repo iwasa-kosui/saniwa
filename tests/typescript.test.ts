@@ -211,7 +211,7 @@ describe("差分テストの感度", () => {
 
 describe("値の等価性", () => {
   const { ValueMap, ValueSet, int } = runtime;
-  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid") });
+  const consent = (account: string) => session.Consent.of({ account: session.AccountId.from(account), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, scope: session.ScopeToken.from("openid") });
 
   it("レコードを、参照ではなく値で比較する", () => {
     expect(ValueSet.of(consent("a1")).has(consent("a1"))).toBe(true);
@@ -220,7 +220,7 @@ describe("値の等価性", () => {
   });
 
   it("レコードを作るとき、宣言に無いフィールドを落とす", () => {
-    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), scope: session.ScopeToken.from("openid"), createdAt: 1 };
+    const row = { account: session.AccountId.from("a1"), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, scope: session.ScopeToken.from("openid"), createdAt: 1 };
     expect(ValueSet.of(consent("a1")).has(session.Consent.of(row))).toBe(true);
   });
 

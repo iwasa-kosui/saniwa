@@ -15,7 +15,7 @@ import {
 } from "./types.ts";
 import { bearerErrorResponse, checkBearerRequest, releasedClaims, userInfo } from "./user-info.ts";
 import {
-  attackerGrants, attackerVerifiers, challengeOf, clientLogins, clock, consents, grants, issuances, knownTokens, submissions, tokens, tokenValues,
+  attackerGrants, attackerVerifiers, challengeOf, clientLogins, clock, consents, expectedSourceOf, grants, issuances, knownTokens, submissions, tokens, tokenValues,
 } from "./world.ts";
 
 type RequestX = ReturnType<typeof RequestId.lit>;
@@ -26,7 +26,7 @@ const disclosedOnlyWith = (rid: RequestX, released: ClaimsX, account: ReturnType
     .map(([scope, claims]) =>
       released.exists("claim", (claim) => claims.contains(claim)).implies(
         requestedScopes.call(submissions.at(rid).get("scope")).contains(ScopeToken.lit(scope))
-          .and(consents.contains(Consent.make({ account, client: submissions.at(rid).get("client"), scope: ScopeToken.lit(scope) }))),
+          .and(consents.contains(Consent.make({ account, client: submissions.at(rid).get("client"), source: expectedSourceOf(submissions.at(rid).get("client")), scope: ScopeToken.lit(scope) }))),
       ))
     .reduce((all, x) => all.and(x));
 

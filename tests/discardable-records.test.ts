@@ -37,7 +37,7 @@ const uri = "https://client.example/callback";
 const pending = tag("Pending", record({ selected: none, done: set(), authenticated: none }));
 const requestIn = (state: Value): Value =>
   record({
-    binding: "h1", client: "c1", redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none,
+    binding: "h1", client: "c1", source: tag("Preregistered"), redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none,
     expiresAt: 100, state,
   });
 const codeIn = (state: Value): Value =>

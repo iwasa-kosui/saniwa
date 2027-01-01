@@ -312,10 +312,17 @@ pub enum RequestState {
     Failed(Failure),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegistrationSource {
+    Preregistered,
+    Document,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Consent {
     pub account: AccountId,
     pub client: ClientId,
+    pub source: RegistrationSource,
     pub scope: ScopeToken,
 }
 
@@ -323,6 +330,7 @@ pub struct Consent {
 pub struct AuthRequest {
     pub binding: RequestBindingId,
     pub client: ClientId,
+    pub source: RegistrationSource,
     pub redirect_uri: RedirectUri,
     pub scopes: Set<ScopeToken>,
     pub prompts: Set<Prompt>,
@@ -2942,6 +2950,41 @@ impl<E: Externs> Rules<E> {
         }
     }
 
+    /// 認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする
+    #[doc(alias = "registrationSourceOf")]
+    pub fn registration_source_of(&self, client: &ClientId) -> RegistrationSource {
+        // session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+        if self.config.registered_clients.contains_key(client) {
+            RegistrationSource::Preregistered
+        } else {
+            RegistrationSource::Document
+        }
+    }
+
+    /// 認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する
+    #[doc(alias = "registrationStillValid")]
+    pub fn registration_still_valid(&self, req: &AuthRequest) -> bool {
+        // session/request/validity-by-source: リクエストが今も有効かは、開始時の出どころごとに判定する
+        match req.source {
+            RegistrationSource::Preregistered => {
+                // session/request/still-registered: 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+                if self.config.registered_clients.contains_key(&req.client) {
+                    // session/request/registered-destination-kept: 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+                    match self.check_destination(&self.config.registered_clients[&req.client], &req.redirect_uri) {
+                        Some(_) => false,
+                        None => true,
+                    }
+                } else {
+                    false
+                }
+            }
+            RegistrationSource::Document => {
+                // session/request/still-document: 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+                self.uses_metadata_document(&req.client)
+            }
+        }
+    }
+
     /// prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する
     #[doc(alias = "promptOfToken")]
     pub fn prompt_of_token(&self, token: &PromptToken) -> Option<Prompt> {
@@ -3239,22 +3282,24 @@ impl<E: Externs> Rules<E> {
         prompts.contains(&Prompt::Consent) && !done.contains(&Operation::Consent)
     }
 
-    /// 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する
+    /// 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する
     #[doc(alias = "consentMissing")]
     pub fn consent_missing(
         &self,
         consents: &Set<Consent>,
         target: &Option<AccountId>,
         client: &ClientId,
+        source: RegistrationSource,
         scopes: &Set<ScopeToken>,
     ) -> bool {
         match target {
             Some(account) => {
-                // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+                // session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
                 !scopes.iter().all(|scope| {
                     consents.contains(&Consent {
                         account: account.clone(),
                         client: client.clone(),
+                        source,
                         scope: scope.clone(),
                     })
                 })
@@ -3275,9 +3320,10 @@ impl<E: Externs> Rules<E> {
         consents: &Set<Consent>,
         target: &Option<AccountId>,
         client: &ClientId,
+        source: RegistrationSource,
         scopes: &Set<ScopeToken>,
     ) -> bool {
-        self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client, scopes)
+        self.consent_prompted(prompts, done) || self.consent_missing(consents, target, client, source, scopes)
     }
 
     /// 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent
@@ -3301,7 +3347,7 @@ impl<E: Externs> Rules<E> {
             return Decision::NeedsOperation(Operation::Login);
         }
         // session/operation-order/consent: login の次に consent を判定する
-        if self.needs_consent(&prompts, done, &ctx.consents, &target, &req.client, &req.scopes) {
+        if self.needs_consent(&prompts, done, &ctx.consents, &target, &req.client, req.source, &req.scopes) {
             return Decision::NeedsOperation(Operation::Consent);
         }
         // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -3396,6 +3442,7 @@ impl<E: Externs> Rules<E> {
                     request: AuthRequest {
                         binding: binding.clone(),
                         client: params.client.clone(),
+                        source: self.registration_source_of(&params.client),
                         redirect_uri: params.redirect_uri.clone(),
                         scopes: self.requested_scopes(&params.scope),
                         prompts: Set::new(),
@@ -3419,6 +3466,7 @@ impl<E: Externs> Rules<E> {
                         request: AuthRequest {
                             binding: binding.clone(),
                             client: params.client.clone(),
+                            source: self.registration_source_of(&params.client),
                             redirect_uri: params.redirect_uri.clone(),
                             scopes: self.requested_scopes(&params.scope),
                             prompts: Set::new(),
@@ -3442,6 +3490,7 @@ impl<E: Externs> Rules<E> {
                             request: AuthRequest {
                                 binding: binding.clone(),
                                 client: params.client.clone(),
+                                source: self.registration_source_of(&params.client),
                                 redirect_uri: params.redirect_uri.clone(),
                                 scopes: self.requested_scopes(&params.scope),
                                 prompts: Set::new(),
@@ -3465,6 +3514,7 @@ impl<E: Externs> Rules<E> {
                                 request: AuthRequest {
                                     binding: binding.clone(),
                                     client: params.client.clone(),
+                                    source: self.registration_source_of(&params.client),
                                     redirect_uri: params.redirect_uri.clone(),
                                     scopes: self.requested_scopes(&params.scope),
                                     prompts: Set::new(),
@@ -3488,6 +3538,7 @@ impl<E: Externs> Rules<E> {
                                     request: AuthRequest {
                                         binding: binding.clone(),
                                         client: params.client.clone(),
+                                        source: self.registration_source_of(&params.client),
                                         redirect_uri: params.redirect_uri.clone(),
                                         scopes: self.requested_scopes(&params.scope),
                                         prompts: prompts.clone(),
@@ -3513,6 +3564,7 @@ impl<E: Externs> Rules<E> {
                                     request: AuthRequest {
                                         binding: binding.clone(),
                                         client: params.client.clone(),
+                                        source: self.registration_source_of(&params.client),
                                         redirect_uri: params.redirect_uri.clone(),
                                         scopes: self.requested_scopes(&params.scope),
                                         prompts: prompts.clone(),
@@ -3533,6 +3585,7 @@ impl<E: Externs> Rules<E> {
                             let base = AuthRequest {
                                 binding: binding.clone(),
                                 client: params.client.clone(),
+                                source: self.registration_source_of(&params.client),
                                 redirect_uri: params.redirect_uri.clone(),
                                 scopes: self.requested_scopes(&params.scope),
                                 prompts: prompts.clone(),
@@ -3586,7 +3639,7 @@ impl<E: Externs> Rules<E> {
         now < req.expires_at
     }
 
-    /// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける
+    /// 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける
     #[doc(alias = "acceptOperation")]
     pub fn accept_operation(
         &self,
@@ -3600,6 +3653,9 @@ impl<E: Externs> Rules<E> {
             return Err(Refusal::WrongBrowser);
         }
         if !self.request_fresh(req, now) {
+            return Err(Refusal::NotPending);
+        }
+        if !self.registration_still_valid(req) {
             return Err(Refusal::NotPending);
         }
         // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -3784,6 +3840,7 @@ impl<E: Externs> Rules<E> {
                                     consents: ctx.consents.union(&req.scopes.map(|scope| Consent {
                                         account: target.clone(),
                                         client: req.client.clone(),
+                                        source: req.source,
                                         scope: scope.clone(),
                                     })),
                                     ..ctx.clone()
@@ -3847,6 +3904,9 @@ impl<E: Externs> Rules<E> {
         if !self.request_fresh(req, now) {
             return Err(Refusal::NotPending);
         }
+        if !self.registration_still_valid(req) {
+            return Err(Refusal::NotPending);
+        }
         // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
         match &req.state {
             RequestState::Pending(_) => {
@@ -3875,6 +3935,9 @@ impl<E: Externs> Rules<E> {
             return Err(Refusal::WrongBrowser);
         }
         if !self.request_fresh(req, now) {
+            return Err(Refusal::NotPending);
+        }
+        if !self.registration_still_valid(req) {
             return Err(Refusal::NotPending);
         }
         // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -4588,7 +4651,24 @@ impl<E: Externs> Rules<E> {
         }
     }
 
-    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
+    /// 操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する
+    #[doc(alias = "registrationWithdrawn")]
+    pub fn registration_withdrawn(&self, req: &AuthRequest) -> bool {
+        // session/response/withdrawn-by-state: 発行済みのリクエストの応答は、クライアントの有効性で変えない
+        match &req.state {
+            RequestState::Pending(_) => !self.registration_still_valid(req),
+            RequestState::Issued(_) => false,
+            RequestState::Failed(failure) => {
+                // session/response/withdrawn-redirect: 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+                match failure {
+                    Failure::Redirected(_) => !self.registration_still_valid(req),
+                    Failure::NotRedirected(_) => false,
+                }
+            }
+        }
+    }
+
+    /// 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める
     #[doc(alias = "authorizationResponse")]
     pub fn authorization_response(&self, input: &AuthorizationResponseInput) -> AuthorizationResponse {
         match self.available_request(&input.request, input.now) {
@@ -4596,7 +4676,7 @@ impl<E: Externs> Rules<E> {
                 // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
                 if self.origin_matches(&input.presented, &req) {
                     // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-                    match &req.state {
+                    let answered = match &req.state {
                         RequestState::Pending(pending) => {
                             // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
                             match self.next_operation(&req, pending, &input.context, input.now) {
@@ -4627,6 +4707,12 @@ impl<E: Externs> Rules<E> {
                             }
                         },
                         RequestState::Failed(failure) => self.failure_response(&req, failure),
+                    };
+                    // session/response/registration-withdrawn: 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+                    if self.registration_withdrawn(&req) {
+                        AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownClient))
+                    } else {
+                        answered
                     }
                 } else {
                     AuthorizationResponse::ShowError(self.error_page(PageReason::UnknownRequest))

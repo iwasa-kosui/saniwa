@@ -1,5 +1,6 @@
 import type { Expr, Module, Ty } from "../../src/ir/ir.ts";
 import { walkExpr } from "../../src/ir/transform.ts";
+import { evaluateExpr, referenceExterns } from "../../src/eval/eval.ts";
 import type { ExternImplementations, Value } from "../../src/eval/eval.ts";
 import { digestOf } from "../../generated/typescript/std.ts";
 
@@ -132,6 +133,18 @@ export const adaptExterns = (m: Module, rt: Runtime, implementations: ExternImpl
 
 export type Generator = { readonly tuple: (ts: readonly Ty[]) => readonly Value[] };
 
+const registrationsOf = (m: Module): readonly (readonly [Value, Value])[] => {
+  const table = m.consts.find((c) => c.name === "registeredClients");
+  if (table === undefined) return [];
+  const r = evaluateExpr(m, referenceExterns, table.value, new Map());
+  if (!r.ok || typeof r.value !== "object" || !("kind" in r.value) || r.value.kind !== "map") throw new Error("registeredClients を評価できません");
+  return r.value.entries.flatMap(([client, registration]) => {
+    const uris = typeof registration === "object" && "kind" in registration && registration.kind === "record" ? registration.fields["redirectUris"] : undefined;
+    if (uris === undefined || typeof uris !== "object" || !("kind" in uris) || uris.kind !== "set") throw new Error("redirectUris がありません");
+    return uris.items.map((uri) => [client, uri] as const);
+  });
+};
+
 export const generatorOf = (m: Module, seed: number): Generator => {
   let state = seed >>> 0;
   const next = (): number => {
@@ -174,11 +187,14 @@ export const generatorOf = (m: Module, seed: number): Generator => {
 
   // どれか1つの誤りで拒否されると、後の規則まで進む入力がほとんど出ない。受け付ける値を多めに選ぶ
   const preferred: Readonly<Record<string, Value>> = {
+    RegistrationSource: variant("Preregistered"),
     ResponseTypeParam: "code",
     ScopeParam: "openid",
     ChallengeMethodParam: "S256",
     RequestObjectUse: variant("Absent"),
   };
+
+  const registrations = registrationsOf(m);
 
   // 独立に選ぶと、複数の項目が一致する入力がほとんど出ない。1組の入力の中で、同じ型の値を使い回す
   const recent = new Map<string, Value[]>();
@@ -225,8 +241,13 @@ export const generatorOf = (m: Module, seed: number): Generator => {
             const v = choose(d.variants, d.name);
             return v.payload === undefined ? variant(v.name) : variant(v.name, value(v.payload));
           }
-          case "record":
-            return { kind: "record", fields: Object.fromEntries(d.fields.map((f) => [f.name, value(f.ty)])) };
+          case "record": {
+            const fields = Object.fromEntries(d.fields.map((f) => [f.name, value(f.ty)]));
+            if (d.name !== "AuthRequest" || registrations.length === 0 || next() < 0.25) return { kind: "record", fields };
+            const [client, redirectUri] = choose(registrations, d.name);
+            recent.set("ClientId", [client]);
+            return { kind: "record", fields: { ...fields, client, redirectUri, source: variant("Preregistered") } };
+          }
           case "duration":
             return Math.min(d.max ?? 3, (d.min ?? 0) + below(4));
           case "id":

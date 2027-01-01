@@ -8,7 +8,7 @@ import { profileClaims } from "./claims.ts";
 import { supportedScopes } from "./parameters.ts";
 import { recordedRequest, requestCookieCounted } from "./request-cookie-limit.ts";
 import { requestLifetime } from "./rules.ts";
-import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
+import { AccountId, AuthorizationRedirect, AuthorizationResponse, AuthorizationResult, BrowserId, BrowserSecret, ClientId, ClientPresentation, ClientState, DocumentResponse, ErrorCode, ErrorPage, HeaderValue, LoginTarget, NoRedirectReason, Nonce, Operation, PageReason, RedirectUri, Refusal, RegistrationSource, RequestBindingId, RequestCookie, RequestId, Screen, ServerUri } from "./types.ts";
 
 const first = (args: readonly Expr[]): Expr => args[0] ?? constantFalse;
 
@@ -276,6 +276,21 @@ export const mutants: readonly Mutation[] = [
   },
   changeField("reuseConsentOfOtherClient", "consentRequired", "どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない", "consentMissing", "client", ClientId.lit("c1").expr),
   stub("skipConsentCheck", "consentRequired", "既存の同意が無くても同意を求めない", "consentMissing", () => constantFalse),
+  {
+    name: "ignoreConsentSource",
+    target: "consentRequired",
+    summary: "登録内容の出どころが異なる同意も、同意として使う",
+    apply: (m) =>
+      rewriteFnBody(m, "consentMissing", (e) => {
+        if (e.kind !== "contains" || e.item.kind !== "record") return e;
+        const item = e.item;
+        const from = (source: "Preregistered" | "Document"): Expr => ({
+          ...e,
+          item: { ...item, fields: item.fields.map((f) => (f.name === "source" ? { ...f, value: RegistrationSource.of(source).expr } : f)) },
+        });
+        return { kind: "binary", op: "or", left: from("Preregistered"), right: from("Document") };
+      }),
+  },
   stub("skipLoginPrompt", "loginPromptHonored", "prompt=login でもリクエスト内の認証を求めない", "promptedLogin", () => constantFalse),
   {
     name: "skipSelectPrompt",

@@ -85,11 +85,12 @@ describe("max_age の判定: 86400秒を超える値", () => {
 });
 
 describe("max_age の判定: 次に必要な操作", () => {
-  const consent = record({ account: a1, client: "c1", scope: "openid" });
+  const consent = record({ account: a1, client: "c1", source: tag("Preregistered"), scope: "openid" });
   const requestOf = (maxAge: Value, prompts: Value, pending: Value): Value =>
     record({
       binding: "h1",
       client: "c1",
+      source: tag("Preregistered"),
       redirectUri: "https://client.example/callback",
       scopes: set("openid"),
       prompts,
@@ -147,7 +148,7 @@ describe("max_age の判定: 次に必要な操作", () => {
   it("対象のアカウントが選び直されたら、別のアカウントの認証の記録では満たさない", () => {
     const pending = pendingOf(some(a2), set(tag("Login")), authentication(a1, 0));
     const req = requestOf(limit(1), set(), pending);
-    expect(decide(req, contextOf(sessionOf([a1, 0], [a2, 0]), set(consent, record({ account: a2, client: "c1", scope: "openid" }))), 3)).toEqual(needs("Login"));
+    expect(decide(req, contextOf(sessionOf([a1, 0], [a2, 0]), set(consent, record({ account: a2, client: "c1", source: tag("Preregistered"), scope: "openid" }))), 3)).toEqual(needs("Login"));
   });
 
   it("ブラウザのログインが、このリクエスト内の認証より古ければ、ログインを求めて、発行を完了しない", () => {
@@ -180,6 +181,7 @@ describe("max_age の判定: 認証の記録の作成", () => {
     record({
       binding: "h1",
       client: "c1",
+      source: tag("Preregistered"),
       redirectUri: "https://client.example/callback",
       scopes: set("openid"),
       prompts,

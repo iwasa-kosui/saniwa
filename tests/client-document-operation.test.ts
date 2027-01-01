@@ -4,7 +4,9 @@ import * as session from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import { documentSampleNames } from "../models/session/client-document-samples.ts";
 import { sessionModule } from "../models/session/index.ts";
-import { ClientIdMetadataDocuments } from "../models/session/types.ts";
+import { mutants } from "../models/session/mutants.ts";
+import { ApplicationType, ClientAuthentication, ClientId, ClientIdMetadataDocuments, ClientRegistration, RedirectUri } from "../models/session/types.ts";
+import { mapLit, none as noValue, setLit } from "../src/dsl/core.ts";
 import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
 import type { Expr, Module } from "../src/ir/ir.ts";
@@ -50,7 +52,7 @@ const stateAfter = (m: Module, { clientId = client, redirectUri = callback, docu
     browser: "b1", client: clientId, redirectUri, prompt: "", maxAge: none, idTokenHint: none, codeChallenge, challengeMethod: "S256", nonce: none, clientState: none,
     responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document,
   });
-  const context = record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, scope: "openid" })) });
+  const context = record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: clientId, source: tag(clientId === client ? "Document" : "Preregistered"), scope: "openid" })) });
   return key(field(field(run(m, "startRequest", params, context, 0, "k1", "h1", record({ pkce: tag(pkce) })), "request"), "state"));
 };
 const issued = key(tag("Issued", "k1"));
@@ -155,7 +157,7 @@ describe("登録を取り消した機密クライアントのコード", () => {
         scope: session.ScopeParam.from("openid"), requestObject: session.RequestObjectUse.Absent, malformed: false, document: runtime.none(),
       }),
       session.Context.of({
-        accounts: runtime.ValueSet.of(account), session: runtime.ValueMap.from([[account, runtime.int(0)]]), consents: runtime.ValueSet.of(session.Consent.of({ account, client: url, scope: openid })),
+        accounts: runtime.ValueSet.of(account), session: runtime.ValueMap.from([[account, runtime.int(0)]]), consents: runtime.ValueSet.of(session.Consent.of({ account, client: url, source: session.RegistrationSource.Preregistered, scope: openid })),
       }),
       runtime.int(0), codeId, session.RequestBindingId.from("h1"), session.OpSettings.of({ pkce: session.PkceRequirement.PublicClients }),
     );
@@ -184,6 +186,144 @@ describe("登録を取り消した機密クライアントのコード", () => {
     expect([
       exchanged(deregisteredRules, code, withoutCredentials), exchanged(deregisteredRules, code, withoutCredentials, "A".repeat(43)), exchanged(deregisteredRules, code, withoutCredentials, verifier),
     ]).toEqual(["InvalidGrant", "InvalidGrant", "交換した"]);
+  });
+});
+
+const registrationsOf = (m: Module, entries: readonly (readonly [string, string])[]): Module => {
+  const table = mapLit(ClientId, ClientRegistration, []).expr;
+  const id = ClientId.lit("c1").expr;
+  if (table.kind !== "mapLit" || id.kind !== "idLit") throw new Error("式の形が想定と異なります");
+  return withConst(m, "registeredClients", {
+    ...table,
+    entries: entries.map(([clientId, uri]) => ({
+      key: { kind: "strLit", type: id.type, value: clientId },
+      value: ClientRegistration.make({ applicationType: noValue(ApplicationType), redirectUris: setLit(RedirectUri, RedirectUri.lit(uri)), authentication: ClientAuthentication.of("NoAuthentication") }).expr,
+    })),
+  });
+};
+
+const sameSourceConsent = (clientId: string, source: "Preregistered" | "Document"): Value => record({ account: "a1", client: clientId, source: tag(source), scope: "openid" });
+const contextWith = (loggedIn: boolean, ...consents: readonly Value[]): Value =>
+  record({ accounts: set("a1"), session: { kind: "map", entries: loggedIn ? [["a1", 0]] : [] }, consents: set(...consents) });
+
+const startedIn = (m: Module, document: Value, context: Value, prompt = "", redirectUri = callback): Value => {
+  const params = record({
+    browser: "b1", client, redirectUri, prompt, maxAge: none, idTokenHint: none, codeChallenge: some(challenge), challengeMethod: "S256", nonce: none, clientState: none,
+    responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document,
+  });
+  return field(run(m, "startRequest", params, context, 0, "k1", "h1", record({ pkce: tag("AllClients") })), "request");
+};
+const stateTag = (request: Value): string => {
+  const state = field(request, "state");
+  if (typeof state !== "object" || !("kind" in state) || state.kind !== "variant") throw new Error(key(state));
+  return state.tag;
+};
+const payloadOf = (v: Value): Value => {
+  if (typeof v !== "object" || !("kind" in v) || v.kind !== "variant" || v.payload === undefined) throw new Error(key(v));
+  return v.payload;
+};
+const responseIn = (m: Module, request: Value, context: Value, refusal: Value = none): Value =>
+  run(m, "authorizationResponse", record({ request: some(request), presented: some("h1"), context, now: 0, issued: none, refusal }));
+const unknownClientPage = tag("ShowError", record({ status: 400, reason: tag("UnknownClient") }));
+
+type Change = { readonly before: Module; readonly document: Value; readonly after: Module };
+const documentBefore = { before: enabled, document: documentOf(client, callback) };
+const registrationBefore = { before: registrationsOf(enabled, [[client, callback]]), document: none };
+
+const changes: readonly (readonly [string, Change])[] = [
+  ["文書で始めた後に、設定を Disabled にする", { ...documentBefore, after: disabled }],
+  ["事前の登録で始めた後に、登録を取り消す", { ...registrationBefore, after: registrationsOf(enabled, []) }],
+  ["文書で始めた後に、redirect_uri の違う登録を追加する", { ...documentBefore, after: registrationsOf(enabled, [[client, attackerCallback]]) }],
+  ["文書で始めた後に、redirect_uri の同じ登録を追加する", { ...documentBefore, after: registrationsOf(enabled, [[client, callback]]) }],
+  ["事前の登録で始めた後に、登録の redirect_uri を変える", { ...registrationBefore, after: registrationsOf(enabled, [[client, attackerCallback]]) }],
+];
+
+type Operated = { readonly fn: string; readonly request: Value; readonly context: Value; readonly args: readonly Value[] };
+const operationsOf = ({ before, document }: Change): readonly Operated[] => {
+  const signedOut = contextWith(false);
+  const signedIn = contextWith(true);
+  const login = startedIn(before, document, signedOut);
+  const consent = startedIn(before, document, signedIn);
+  const consented = payloadOf(run(before, "giveConsent", consent, some("h1"), "a1", signedIn, 0));
+  const ready = field(consented, "request");
+  const readyContext = field(consented, "context");
+  const select = startedIn(before, document, signedIn, "select_account");
+  const create = startedIn(before, document, signedOut, "create");
+  return [
+    { fn: "loginAccount", request: login, context: signedOut, args: [login, some("h1"), "a1", signedOut, 0] },
+    { fn: "giveConsent", request: consent, context: signedIn, args: [consent, some("h1"), "a1", signedIn, 0] },
+    { fn: "cancelRequest", request: login, context: signedOut, args: [login, some("h1"), 0] },
+    { fn: "completeRequest", request: ready, context: readyContext, args: [ready, some("h1"), readyContext, 0, "k1"] },
+    { fn: "selectAccount", request: select, context: signedIn, args: [select, some("h1"), "a1", signedIn, 0] },
+    { fn: "registerAccount", request: create, context: signedOut, args: [create, some("h1"), "a2", signedOut, 0] },
+  ];
+};
+const cancelledIn = (m: Module, document: Value): Value => payloadOf(run(m, "cancelRequest", startedIn(m, document, contextWith(false)), some("h1"), 0));
+
+describe("認可の開始の後に、設定か登録内容が変わる", () => {
+  it.each(changes)("%sと、操作を拒否し、画面もリダイレクトも返さない", (_label, change) => {
+    for (const { fn, request, context, args } of operationsOf(change)) {
+      expect(stateTag(request), fn).toBe("Pending");
+      expect(run(change.after, fn, ...args), fn).toEqual(tag("Err", tag("NotPending")));
+      for (const refusal of [none, some(tag("NotPending"))]) expect(responseIn(change.after, request, context, refusal), fn).toEqual(unknownClientPage);
+    }
+    expect(responseIn(change.after, cancelledIn(change.before, change.document), contextWith(false))).toEqual(unknownClientPage);
+  });
+
+  it.each(changes)("%s場合でも、別のブラウザには固定の画面を返し、期限の後は拒否の理由を変えない", (_label, change) => {
+    const [login] = operationsOf(change);
+    if (login === undefined) throw new Error("操作がありません");
+    expect(run(change.after, "loginAccount", login.request, some("h2"), "a1", login.context, 0)).toEqual(tag("Err", tag("WrongBrowser")));
+    const other = run(change.after, "authorizationResponse", record({ request: some(login.request), presented: some("h2"), context: login.context, now: 0, issued: none, refusal: none }));
+    expect(other).toEqual(tag("ShowError", record({ status: 400, reason: tag("UnknownRequest") })));
+    expect(run(change.after, "loginAccount", login.request, some("h1"), "a1", login.context, 4)).toEqual(tag("Err", tag("NotPending")));
+    const expired = run(change.after, "authorizationResponse", record({ request: some(login.request), presented: some("h1"), context: login.context, now: 4, issued: none, refusal: none }));
+    expect(expired).toEqual(tag("ShowError", record({ status: 400, reason: tag("UnknownRequest") })));
+  });
+
+  it.each([["文書", documentBefore], ["事前の登録", registrationBefore]] as const)("%sで始めて何も変わらなければ、操作を受け付け、画面とリダイレクトを返す", (_label, unchanged) => {
+    for (const { fn, request, context, args } of operationsOf({ ...unchanged, after: unchanged.before })) {
+      expect(stateTag(request), fn).toBe("Pending");
+      const result = run(unchanged.before, fn, ...args);
+      expect(typeof result === "object" && "kind" in result && result.kind === "variant" ? result.tag : key(result), fn).toBe("Ok");
+      expect(key(responseIn(unchanged.before, request, context)), fn).not.toBe(key(unknownClientPage));
+    }
+    const redisplayed = responseIn(unchanged.before, cancelledIn(unchanged.before, unchanged.document), contextWith(false));
+    expect(field(payloadOf(redisplayed), "destination")).toBe(callback);
+  });
+});
+
+describe("出どころの異なる同意", () => {
+  const registered = registrationsOf(enabled, [[client, callback]]);
+  const deregistered = registrationsOf(enabled, []);
+  const attackerDocument = documentOf(client, attackerCallback);
+  const consentedAsRegistered = (): Value => {
+    const signedIn = contextWith(true);
+    const pending = startedIn(registered, none, signedIn);
+    return field(payloadOf(run(registered, "giveConsent", pending, some("h1"), "a1", signedIn, 0)), "context");
+  };
+
+  it("登録を取り消した後の同じ URL の文書は、登録に対する同意を再利用せず、同意の画面を返す", () => {
+    const context = consentedAsRegistered();
+    expect(field(context, "consents")).toEqual(set(sameSourceConsent(client, "Preregistered")));
+    const request = startedIn(deregistered, attackerDocument, context, "", attackerCallback);
+    expect(stateTag(request)).toBe("Pending");
+    expect(field(payloadOf(responseIn(deregistered, request, context)), "screen")).toEqual(tag("Consent", record({ account: some("a1"), scopes: set("openid") })));
+  });
+
+  it("文書に対する同意は、同じ URL を登録した後のリクエストに再利用しない", () => {
+    expect(stateTag(startedIn(registered, none, contextWith(true, sameSourceConsent(client, "Document"))))).toBe("Pending");
+  });
+
+  it("同じ出どころの同意は再利用する", () => {
+    expect(stateTag(startedIn(registered, none, consentedAsRegistered()))).toBe("Issued");
+    expect(stateTag(startedIn(deregistered, documentOf(client, callback), contextWith(true, sameSourceConsent(client, "Document"))))).toBe("Issued");
+  });
+
+  it("出どころを無視する変異では、登録に対する同意を再利用する", () => {
+    const mutant = mutants.find((m) => m.name === "ignoreConsentSource");
+    if (mutant === undefined) throw new Error("変異がありません");
+    expect(stateTag(startedIn(mutant.apply(deregistered), attackerDocument, consentedAsRegistered(), "", attackerCallback))).toBe("Issued");
   });
 });
 

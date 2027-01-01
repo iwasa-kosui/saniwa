@@ -23,6 +23,7 @@ import {
   rfcAccessDenied,
   rfcCodeExpire,
   rfcCodeLifetime,
+  rfcRepeatedAuthorization,
   rfc3986HostCaseInsensitive,
   rfc3986HostLowercase,
   rfc3986SchemeLowercase,
@@ -378,11 +379,19 @@ export const selectRequired = defineDecision({
   relates: [corePromptDisplaySelectAccount],
 });
 
+export const registrationSourceRecorded = defineDecision({
+  id: "saniwa/client-document/registration-source",
+  title: "同意と認可の手続きに、クライアントの登録内容の出どころを記録し、操作のたびに確認する",
+  reason:
+    "client_id が同じでも、事前の登録の内容と文書の内容は、別の者が決められる。saniwa が2つの出どころを区別しないと、次の攻撃が起きる。1つ目の攻撃は、利用者の操作を待つ認可リクエストがある間に、登録が取り消されるか、設定が Disabled になる場合に起きる。利用者は操作を続けられ、saniwa は同意を記録して認可コードを発行する。文書で登録するクライアントでは、画面からホスト名と端末のアプリの警告も消える。区別しない場合、操作を待つ間に文書から登録へ切り替わると、登録に無い redirect_uri に認可コードが届く。区別しない場合、操作を待つ間に登録から文書へ切り替わると、saniwa は文書と照合していない redirect_uri を使う。2つ目の攻撃は、URL の client_id の登録が取り消された後に起きる。同じ URL に文書を公開した第三者は、登録に対する以前の同意を再利用し、画面を出さずに認可コードを受け取る。このため saniwa は、認可リクエストと同意の記録に出どころを持たせ、同じ出どころの同意だけを使う。saniwa は、操作、取り消し、発行の完了、操作の画面の表示、リダイレクトする失敗の再表示のたびに、リクエストが今も有効かを判定する。事前の登録で始めたリクエストは、client_id が登録済みで、redirect_uri が今の登録内容と一致する間だけ有効である。文書で始めたリクエストは、saniwa がその client_id に文書を使う間だけ有効である。saniwa は、有効でないリクエストの操作を NotPending で拒否し、画面の要求には UnknownClient の画面を返す。saniwa はリダイレクトしない。saniwa は、別のブラウザにクライアントの状態を知らせないために、ブラウザの照合と期限の確認の後でこの判定を行う。この判定は、発行済みの認可コードの交換と、発行済みのアクセストークンには適用しない。RFC 7592 の 2.3 は、クライアントを削除したら、その client_id を認可エンドポイントとトークンエンドポイントで使えなくし、既存の authorization grant を無効にするよう推奨する。saniwa は RFC 7592 の登録の管理に対応しないが、この記述を参考にした。CIMD の 10.4 は、URL の支配を失うと第三者がクライアントの身元を得ると書くが、認可サーバーの対策を定めていない。saniwa は、CIMD の -03、RFC 7591 の 5、RFC 7592 の 2.3、RFC 6749 の 10.2、RFC 6819 の 4.2.3 と 5.2.3 と 5.2.4、OpenID Connect Core 1.0 の 3.1.2.4 を確認した。この範囲に、操作を待つリクエストの扱いを直接定める記述は見つからなかった。残る危険がある。同じ出どころのまま文書の所有者や内容が変わると、saniwa は以前の同意を再利用する。登録を取り消した後に同じ client_id をもう一度登録すると、saniwa は以前の登録に対する同意を再利用する。組み込むアプリケーションは、登録を取り消すときに、そのクライアントの同意の記録を削除する必要がある。",
+  relates: [rfcRepeatedAuthorization],
+});
+
 export const consentRequiredDecision = defineDecision({
   id: "saniwa/consent/required-without-record",
   title: "求められた scope のすべてに同意が無ければ、同意を必須とする",
   reason:
-    "同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウントとクライアントと scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。",
+    "同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウント、client_id、登録内容の出どころ、scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。",
   relates: [corePromptDisplayConsent, rfc9700MinimumPrivilege],
 });
 
@@ -928,7 +937,7 @@ export const untrustedDestination = defineDecision({
   id: "saniwa/client-document/untrusted-destination",
   title: "文書で登録するクライアントの redirect_uri を信頼せず、開始の失敗をリダイレクトで返さない",
   reason:
-    "文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。",
+    "文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。クライアントが有効でなくなった場合は、リダイレクトしない。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。",
   relates: [rfc9700RedirectPrecautions, rfc9700RedirectTrustedOnly, rfc9700InformUntrusted],
 });
 
@@ -1112,7 +1121,7 @@ export const nextStepAfterRefusal = defineDecision({
   id: "saniwa/response/next-step",
   title: "ブラウザの操作には、拒否でも次の画面を返す",
   reason:
-    "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの期限内の操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
+    "拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの期限内の操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。クライアントが有効でなくなったリクエストには、saniwa はこれらを返さず、理由を UnknownClient とする画面を返す。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。",
 });
 
 export const fixedScreenForOtherBrowser = defineDecision({
@@ -1166,6 +1175,7 @@ export const decisions = [
   createAuthenticates,
   noDuplicateAccount,
   selectRequired,
+  registrationSourceRecorded,
   consentRequiredDecision,
   maxAgeReauth,
   logoutMidway,

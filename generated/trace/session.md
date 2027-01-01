@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:8ec9706cc2e3a214db964fb3904eb6350b805be28903a3c032033465615c2e3a
-- 要求 297 件、設計判断 135 件、制約 372 件、不変条件 63 件、変異 139 件
+- ハッシュ: sha256:be9ee9b97bdce3d48a6ec7b9fce9f62c9e12a1332308054613a23889bd6ff205
+- 要求 298 件、設計判断 136 件、制約 380 件、不変条件 63 件、変異 140 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -573,10 +573,11 @@
 - 節: 10.12 https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.12
 - 引用: Any mechanism an authorization server uses to persist or reuse a prior authorization decision for a client MUST be scoped (原文を取得して照合した)
 - 適用する制約:
-  - session/consent/missing 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める [条件、関数 consentMissing]。要求の一部だけを適用する。理由: 同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。
+  - session/consent/missing 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める [条件、関数 consentMissing]。要求の一部だけを適用する。理由: 同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。
 - 確認する不変条件:
-  - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている [consentRequired]。要求の一部だけを適用する。理由: 同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。
+  - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている [consentRequired]。要求の一部だけを適用する。理由: 同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。
 - 検出する変異:
+  - ignoreConsentSource: 登録内容の出どころが異なる同意も、同意として使う (不変条件 consentRequired)
   - ignoreScopeConsent: openid だけに同意していれば、ほかの scope の同意を求めない (不変条件 consentRequired)
   - reuseConsentOfOtherClient: どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない (不変条件 consentRequired)
   - skipConsentCheck: 既存の同意が無くても同意を求めない (不変条件 consentRequired)
@@ -2782,6 +2783,23 @@
   - ignoreAuthenticationMethod: client_secret が一致すれば、登録と異なる認証の方法も受け付ける (不変条件 grantAuthenticated)
   - ignoreClientSecret: 認証の方法だけを確認し、client_secret の値を照合しない (不変条件 grantAuthenticated)
   - skipClientAuthentication: クライアント認証の結果を確認しない (不変条件 grantAuthenticated)
+
+#### rfc6749/client-impersonation/repeated-requests: クライアントを確かめずに、繰り返しの認可リクエストを自動で処理しない
+
+- 強さ: SHOULD NOT (推奨)
+- 主体: OP
+- 条件: 同じクライアントを名乗る認可リクエストが繰り返されたとき
+- 節: 10.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-10.2
+- 引用: The authorization server SHOULD NOT process repeated authorization requests automatically (without active resource owner interaction) without authenticating the client or relying on other measures to ensure that the repeated request comes from the original client and not an impersonator. (原文を取得して照合した)
+- 適用する制約:
+  - session/consent/missing 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める [条件、関数 consentMissing]。要求の一部だけを適用する。理由: 登録に対する同意を、文書で登録するクライアントのリクエストに使わない。文書で登録するクライアントと、登録済みの公開クライアントは認証しないが、同じ出どころの以前の同意があれば、画面を出さずに認可コードを返す。
+- 確認する不変条件:
+  - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている [consentRequired]。要求の一部だけを適用する。理由: 登録に対する同意を、文書で登録するクライアントのリクエストに使わない。文書で登録するクライアントと、登録済みの公開クライアントは認証しないが、同じ出どころの以前の同意があれば、画面を出さずに認可コードを返す。
+- 検出する変異:
+  - ignoreConsentSource: 登録内容の出どころが異なる同意も、同意として使う (不変条件 consentRequired)
+  - ignoreScopeConsent: openid だけに同意していれば、ほかの scope の同意を求めない (不変条件 consentRequired)
+  - reuseConsentOfOtherClient: どのクライアントのリクエストでも、クライアント c1 への同意があれば同意を求めない (不変条件 consentRequired)
+  - skipConsentCheck: 既存の同意が無くても同意を求めない (不変条件 consentRequired)
 
 #### rfc6749/client-password/basic-supported: クライアントのパスワードの認証に HTTP Basic を提供する
 
@@ -5256,8 +5274,26 @@
   - session/client-auth/known-client 登録済みのクライアントは、文書で登録できる client_id でも、登録内容で認証する
   - session/client-document/not-registered 登録済みの client_id には、文書を使わない
   - session/destination/registered-first client_id が登録済みなら、渡された文書によらず、登録内容を使う
+  - session/registration-source/preregistered 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
 - 根拠にする不変条件:
   - session/invariant/registered-destination-kept 登録済みのクライアントのリクエストは、渡された文書の内容によらず、redirect_uri が登録内容と一致しないときだけ、リダイレクトを伴わない失敗になる
+
+### saniwa/client-document/registration-source: 同意と認可の手続きに、クライアントの登録内容の出どころを記録し、操作のたびに確認する
+
+- 理由: client_id が同じでも、事前の登録の内容と文書の内容は、別の者が決められる。saniwa が2つの出どころを区別しないと、次の攻撃が起きる。1つ目の攻撃は、利用者の操作を待つ認可リクエストがある間に、登録が取り消されるか、設定が Disabled になる場合に起きる。利用者は操作を続けられ、saniwa は同意を記録して認可コードを発行する。文書で登録するクライアントでは、画面からホスト名と端末のアプリの警告も消える。区別しない場合、操作を待つ間に文書から登録へ切り替わると、登録に無い redirect_uri に認可コードが届く。区別しない場合、操作を待つ間に登録から文書へ切り替わると、saniwa は文書と照合していない redirect_uri を使う。2つ目の攻撃は、URL の client_id の登録が取り消された後に起きる。同じ URL に文書を公開した第三者は、登録に対する以前の同意を再利用し、画面を出さずに認可コードを受け取る。このため saniwa は、認可リクエストと同意の記録に出どころを持たせ、同じ出どころの同意だけを使う。saniwa は、操作、取り消し、発行の完了、操作の画面の表示、リダイレクトする失敗の再表示のたびに、リクエストが今も有効かを判定する。事前の登録で始めたリクエストは、client_id が登録済みで、redirect_uri が今の登録内容と一致する間だけ有効である。文書で始めたリクエストは、saniwa がその client_id に文書を使う間だけ有効である。saniwa は、有効でないリクエストの操作を NotPending で拒否し、画面の要求には UnknownClient の画面を返す。saniwa はリダイレクトしない。saniwa は、別のブラウザにクライアントの状態を知らせないために、ブラウザの照合と期限の確認の後でこの判定を行う。この判定は、発行済みの認可コードの交換と、発行済みのアクセストークンには適用しない。RFC 7592 の 2.3 は、クライアントを削除したら、その client_id を認可エンドポイントとトークンエンドポイントで使えなくし、既存の authorization grant を無効にするよう推奨する。saniwa は RFC 7592 の登録の管理に対応しないが、この記述を参考にした。CIMD の 10.4 は、URL の支配を失うと第三者がクライアントの身元を得ると書くが、認可サーバーの対策を定めていない。saniwa は、CIMD の -03、RFC 7591 の 5、RFC 7592 の 2.3、RFC 6749 の 10.2、RFC 6819 の 4.2.3 と 5.2.3 と 5.2.4、OpenID Connect Core 1.0 の 3.1.2.4 を確認した。この範囲に、操作を待つリクエストの扱いを直接定める記述は見つからなかった。残る危険がある。同じ出どころのまま文書の所有者や内容が変わると、saniwa は以前の同意を再利用する。登録を取り消した後に同じ client_id をもう一度登録すると、saniwa は以前の登録に対する同意を再利用する。組み込むアプリケーションは、登録を取り消すときに、そのクライアントの同意の記録を削除する必要がある。
+- 関係する要求: rfc6749/client-impersonation/repeated-requests
+- 根拠にする制約:
+  - session/consent/missing 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
+  - session/registration-source/preregistered 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+  - session/request/registered-destination-kept 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+  - session/request/still-document 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+  - session/request/still-registered 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+  - session/request/validity-by-source リクエストが今も有効かは、開始時の出どころごとに判定する
+  - session/response/registration-withdrawn 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+  - session/response/withdrawn-by-state 発行済みのリクエストの応答は、クライアントの有効性で変えない
+  - session/response/withdrawn-redirect 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+- 根拠にする不変条件:
+  - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている
 
 ### saniwa/client-document/screens: 文書が無い場合と検証に失敗した場合は、異なる理由の画面を HTTP 400 で返す
 
@@ -5277,12 +5313,13 @@
 - 根拠にする制約:
   - session/client-document/enabled 設定が Enabled のときだけ、文書による登録を使い、メタデータで対応を示す
   - session/config/client-id-metadata-documents クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
+  - session/request/still-document 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
 - 根拠にする不変条件:
   - session/invariant/document-support-announced 登録済みでないクライアントに、操作を求めるか、コードを発行するなら、メタデータは文書による登録への対応を示す
 
 ### saniwa/client-document/untrusted-destination: 文書で登録するクライアントの redirect_uri を信頼せず、開始の失敗をリダイレクトで返さない
 
-- 理由: 文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。
+- 理由: 文書は誰でも公開できる。開始の失敗をリダイレクトで返すと、攻撃者は、誤ったパラメーターや prompt=none のリンクを利用者に開かせるだけで、利用者を自分のサイトへ移動させられる。RFC 9700 の 4.11.2 は、この攻撃を挙げ、信頼する redirect_uri にだけ自動でリダイレクトするよう求める。saniwa は、文書で登録するクライアントの開始の失敗では、理由を UntrustedDestination とする画面を返す。画面は失敗を知らせるだけで、redirect_uri へ進む選択を設けない。prompt=none が禁じるのは、認証と同意の画面である。失敗を知らせる画面は、利用者に操作を求めない。OpenID Connect Core 1.0 の 3.1.2.6 は、redirect_uri が有効なら、エラーを redirect_uri へ返すことを求める。文書で登録するクライアントには、この要求を適用しない。クライアントは、開始の失敗を受け取れない。受け付けたリクエストを利用者が画面で操作した後の失敗は、ホスト名を画面に渡した後なので、リダイレクトで返す。クライアントが有効でなくなった場合は、リダイレクトしない。このため、残る危険がある。利用者がログインの前か後に手続きを取り消すと、OP は信頼しない宛先へエラーをリダイレクトする。RFC 9700 の 4.11.2 は、利用者が拒否したときのリダイレクトも悪用の例に挙げる。saniwa は、この危険を受け入れる。prompt=none で、利用者がログイン済みで同意済みなら、認可コードをリダイレクトで返す。
 - 関係する要求: rfc9700/open-redirector/inform-user、rfc9700/open-redirector/precautions、rfc9700/open-redirector/trusted-only
 - 根拠にする制約:
   - session/http/page-reason リダイレクトできない失敗の理由を、そのまま画面に示す
@@ -5427,12 +5464,12 @@
 
 ### saniwa/consent/required-without-record: 求められた scope のすべてに同意が無ければ、同意を必須とする
 
-- 理由: 同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウントとクライアントと scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。
+- 理由: 同意が無ければ prompt が無くても同意を必須とする。prompt が無いときの同意の扱いは確認した節に見当たらないため、saniwa が決めた。同意は、アカウント、client_id、登録内容の出どころ、scope の組で記録する。以前より広い範囲を求められたら、もう一度同意を求める。
 - 関係する要求: oidc-core/prompt-consent/ask、rfc9700/access-token/minimum-privilege
 - 根拠にする制約:
-  - session/consent/missing 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+  - session/consent/missing 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
 - 根拠にする不変条件:
-  - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている
+  - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている
   - session/invariant/disclosure-limited UserInfo が利用者の情報を返すのは、発行してから有効期間が過ぎておらず、失効もしていないアクセストークンに対してだけである。返すのは、コードを発行した利用者の、認可リクエストが求めて利用者が同意した scope のクレームだけである。誰がトークンを持っているかによらない
 
 ### saniwa/discovery/by-rule: メタデータは、設定と、検証に使う定数から作る
@@ -6125,6 +6162,7 @@
 - 根拠にする制約:
   - session/http/already-completed 発行した操作の応答でなければ、認可コードを返さず、完了したことを示す
   - session/http/issued-code 返す認可コードは、このリクエストに発行したものに限る
+  - session/response/withdrawn-by-state 発行済みのリクエストの応答は、クライアントの有効性で変えない
 - 根拠にする不変条件:
   - session/invariant/authorization-response 期限内のリクエストについて、開始時に発行した Cookie の値を示すブラウザへの応答は、操作待ちなら次に必要な操作の画面か発行の完了の要求である。操作の画面は HTTP 200 で返す。リダイレクトの応答は、登録と一致した宛先に HTTP 303 で返し、発行者と、リクエストと同じ state と、コードかエラーの一方を持つ。返すコードは、そのリクエストに発行したものである。宛先を信頼できない失敗は、リダイレクトしない
 
@@ -6193,7 +6231,7 @@
 
 ### saniwa/response/next-step: ブラウザの操作には、拒否でも次の画面を返す
 
-- 理由: 拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの期限内の操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。
+- 理由: 拒否の理由だけを返すと、組み込むアプリケーションは、次に何を表示するかを自分で判断することになる。別のタブの操作で次に必要な操作が変わると、表示中の画面から送った操作は拒否され、利用者はそのタブで先へ進めない。saniwa は、開始時に発行した Cookie の値を示すブラウザの期限内の操作には、拒否した場合でも、状態から決めた次の画面か、発行の完了の要求か、リクエストの結果を返すと決めた。クライアントが有効でなくなったリクエストには、saniwa はこれらを返さず、理由を UnknownClient とする画面を返す。画面に渡すのは、表示に必要な値だけにする。次の画面の操作を受け付けられるアカウントで実行すると、必要な操作が後の段階に進むか、完了か失敗になる。例外は、登録できるアカウントが残っていない prompt=create である。モデル検査で選べるアカウントは2個以下のため、すべてが登録済みの状態に到達する。この状態では、登録の画面から先へ進めず、利用者は操作を取り消すことになる。別のタブの操作や応答が割り込み続ける場合に、認可が必ず完了することまでは保証しない。
 - 根拠にする制約:
   - session/response/login-suggested 必須のアカウントが無ければ、ログイン済みが1つのときはそのアカウントを候補とし、ほかは指定しない
   - session/response/next-step 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める

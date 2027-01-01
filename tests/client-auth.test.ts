@@ -144,7 +144,7 @@ describe("PKCE の設定", () => {
     const ctx = record({
       accounts: { kind: "set", items: ["a1"] },
       session: { kind: "map", entries: [["a1", 0]] },
-      consents: { kind: "set", items: [record({ account: "a1", client, scope: "openid" })] },
+      consents: { kind: "set", items: [record({ account: "a1", client, source: tag("Preregistered"), scope: "openid" })] },
     });
     const started = run("startRequest", [params, ctx, 0, "k1", "h1", settings(pkce)]);
     if (typeof started !== "object" || !("kind" in started) || started.kind !== "record") throw new Error("レコードではありません");

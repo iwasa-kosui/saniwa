@@ -249,7 +249,7 @@ const discoveredClientScenario: readonly ClientDocumentStep[] = [
   authenticate("文書を使わない client_id の認証は失敗する", "cx", tag("NoCredentials"), false),
   step("文書で登録したクライアントのログインの画面に、ホスト名を含める", "authorizationResponse", [record({
     request: some(record({
-      binding: "h1", client, redirectUri: callback, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
+      binding: "h1", client, source: tag("Document"), redirectUri: callback, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none, codeChallenge: none, nonce: none, clientState: none, expiresAt: 4,
       state: tag("Pending", record({ selected: none, done: set(), authenticated: none })),
     })),
     presented: some("h1"), context: record({ accounts: set("a1"), session: { kind: "map", entries: [] }, consents: set() }), now: 0, issued: none, refusal: none,

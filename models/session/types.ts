@@ -416,11 +416,14 @@ export const PendingState = defineRecord("PendingState", {
 
 export const RequestState = defineSum("RequestState", { Pending: PendingState, Issued: CodeId, Failed: Failure }, { failures: ["Failed"] });
 
-export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId, scope: ScopeToken });
+export const RegistrationSource = defineEnum("RegistrationSource", ["Preregistered", "Document"]);
+
+export const Consent = defineRecord("Consent", { account: AccountId, client: ClientId, source: RegistrationSource, scope: ScopeToken });
 
 export const AuthRequest = defineRecord("AuthRequest", {
   binding: RequestBindingId,
   client: ClientId,
+  source: RegistrationSource,
   redirectUri: RedirectUri,
   scopes: setOf(ScopeToken),
   prompts: setOf(Prompt),
@@ -664,7 +667,7 @@ export const allTypes = [
   RedirectUri, CodeVerifier, CodeChallenge, PromptParam, PromptToken, AsciiBytes, Digest, Duration,
   Prompt, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
-  Authentication, PendingState, RequestState, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
+  Authentication, PendingState, RequestState, RegistrationSource, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay, RenewedCookie,
   ApplicationType, UriError, UriScheme, UriHost, UriPath, UriQuery, UriUserinfo, UriPort, UriFragment, SchemeLabel, HostLabel, UriParts,
   PkceRequirement, OpSettings, ClientSecret, ClientAuthentication, ClientCredentials, BasicCredential, HeaderCredentials, BodySecret, PresentedClient, ClientRegistration,

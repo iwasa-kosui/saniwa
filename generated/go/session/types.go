@@ -673,20 +673,49 @@ func (v RequestStateFailed) WriteKey(key *value.Key) {
 	key.Variant("Failed", v.Value)
 }
 
+type RegistrationSource string
+
+const (
+	RegistrationSourcePreregistered RegistrationSource = "Preregistered"
+	RegistrationSourceDocument      RegistrationSource = "Document"
+)
+
+// ParseRegistrationSource は、宣言に無い名前をエラーにする。
+func ParseRegistrationSource(input string) (RegistrationSource, error) {
+	switch parsed := RegistrationSource(input); parsed {
+	case RegistrationSourcePreregistered, RegistrationSourceDocument:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "RegistrationSource", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RegistrationSource) WriteKey(key *value.Key) {
+	switch v {
+	case RegistrationSourcePreregistered, RegistrationSourceDocument:
+		key.Variant(string(v))
+	default:
+		panic(value.Unexpected(v))
+	}
+}
+
 type Consent struct {
 	Account AccountId
 	Client  ClientId
+	Source  RegistrationSource
 	Scope   ScopeToken
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r Consent) WriteKey(key *value.Key) {
-	key.Fields(r.Account, r.Client, r.Scope)
+	key.Fields(r.Account, r.Client, r.Source, r.Scope)
 }
 
 type AuthRequest struct {
 	Binding       RequestBindingId
 	Client        ClientId
+	Source        RegistrationSource
 	RedirectUri   RedirectUri
 	Scopes        value.Set[ScopeToken]
 	Prompts       value.Set[Prompt]
@@ -710,6 +739,7 @@ func (r AuthRequest) WriteKey(key *value.Key) {
 	key.Fields(
 		r.Binding,
 		r.Client,
+		r.Source,
 		r.RedirectUri,
 		r.Scopes,
 		r.Prompts,

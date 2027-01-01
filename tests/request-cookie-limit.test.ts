@@ -37,7 +37,7 @@ const bindingOf = (rid: string): string => `binding-${rid}`;
 const request = (rid: string, expiresAt: number, state: Value = pending): readonly [Value, Value] => [
   rid,
   record({
-    binding: bindingOf(rid), client: "c1", redirectUri: "https://client.example/callback", scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
+    binding: bindingOf(rid), client: "c1", source: tag("Preregistered"), redirectUri: "https://client.example/callback", scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
     codeChallenge: none, nonce: none, clientState: none, expiresAt, state,
   }),
 ];
@@ -125,7 +125,7 @@ describe("残すリクエストの Cookie と、本数の上限の定義の一�
   const generatedRequest = (rid: string, expiresAt: number, finished: boolean): readonly [session.RequestId, session.AuthRequest] => [
     session.RequestId.from(rid),
     session.AuthRequest.of({
-      binding: session.RequestBindingId.from(bindingOf(rid)), client: session.ClientId.from("c1"), redirectUri: session.RedirectUri.from("https://client.example/callback"),
+      binding: session.RequestBindingId.from(bindingOf(rid)), client: session.ClientId.from("c1"), source: session.RegistrationSource.Preregistered, redirectUri: session.RedirectUri.from("https://client.example/callback"),
       scopes: runtime.ValueSet.of(), prompts: runtime.ValueSet.of(), maxAge: runtime.none(), idTokenHint: runtime.none(), codeChallenge: runtime.none(), nonce: runtime.none(),
       clientState: runtime.none(), expiresAt: runtime.int(expiresAt),
       state: finished ? session.RequestState.Issued(session.CodeId.from("k1")) : session.RequestState.Pending(session.initialPending),

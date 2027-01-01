@@ -57,6 +57,7 @@ import {
   verifierMatches,
 } from "./rules.ts";
 import { browserIdOf, codeIdOf, requestBindingOf, tokenIdOf } from "./confidential-values.ts";
+import { registeredClients } from "./redirect-uri.ts";
 import { authorizationResponse, signInResponse, startResponse } from "./response.ts";
 import {
   AccessToken,
@@ -95,6 +96,7 @@ import {
   PromptParam,
   RedirectUri,
   Refusal,
+  RegistrationSource,
   RenewedCookie,
   Replay,
   RequestBindingId,
@@ -271,7 +273,10 @@ export const stateVars = [accounts, sessions, consents, requests, codes, tokens,
 const a1 = AccountId.lit("a1");
 const a2 = AccountId.lit("a2");
 const emptySession = mapLit(AccountId, intT, []);
-const consentOf = (account: typeof a1, client: string) => Consent.make({ account, client: ClientId.lit(client), scope: ScopeToken.lit("openid") });
+const consentOf = (account: typeof a1, client: string, source: "Preregistered" | "Document" = "Preregistered") =>
+  Consent.make({ account, client: ClientId.lit(client), source: RegistrationSource.of(source), scope: ScopeToken.lit("openid") });
+export const expectedSourceOf = (client: ReturnType<typeof ClientId.lit>) =>
+  ifElse(registeredClients.keys().contains(client), RegistrationSource.of("Preregistered"), RegistrationSource.of("Document"));
 
 export const initialization = pick("scenario", scenarioChoices, (scenario) =>
   pick("pkce", pkceChoices, (pkce) =>
@@ -317,8 +322,12 @@ export const initialization = pick("scenario", scenarioChoices, (scenario) =>
                 scenario.eq(int(6)),
                 setLit(
                   Consent,
-                  ...["c1", "client_document"].flatMap((client) => [consentOf(a1, client), consentOf(a2, client)]),
-                  consentOf(a2, "attacker_document"),
+                  consentOf(a1, "c1"),
+                  consentOf(a2, "c1"),
+                  consentOf(a1, "client_document", "Document"),
+                  consentOf(a2, "client_document", "Document"),
+                  consentOf(a2, "attacker_document", "Document"),
+                  consentOf(a1, "attacker_document"),
                 ),
                 setLit(Consent),
               ),

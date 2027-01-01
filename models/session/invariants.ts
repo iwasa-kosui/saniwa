@@ -53,6 +53,7 @@ import {
   codes,
   codeValues,
   consents,
+  expectedSourceOf,
   contextOf,
   credentialChoices,
   events,
@@ -89,14 +90,20 @@ export const consentRequired = invariant(
   "consentRequired",
   {
     id: "session/invariant/consent-required",
-    title: "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウントとクライアントの組の同意が記録されている",
-    basis: [partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"), byDecision(dc.consentRequiredDecision)],
+    title: "必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている",
+    basis: [
+      partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"),
+      partial(rq.rfcRepeatedAuthorization, "登録に対する同意を、文書で登録するクライアントのリクエストに使わない。文書で登録するクライアントと、登録済みの公開クライアントは認証しないが、同じ出どころの以前の同意があれば、画面を出さずに認可コードを返す。"),
+      byDecision(dc.consentRequiredDecision),
+      byDecision(dc.registrationSourceRecorded),
+    ],
   },
   issuances.forall("issuance", (issuance) =>
     requests.at(issuance.get("request")).get("scopes").forall("scope", (scope) =>
       consents.contains(Consent.make({
         account: issuance.get("account"),
         client: requests.at(issuance.get("request")).get("client"),
+        source: expectedSourceOf(requests.at(issuance.get("request")).get("client")),
         scope,
       })))),
 );

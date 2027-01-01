@@ -15,6 +15,7 @@ import {
   fn4,
   fn5,
   fn6,
+  fn7,
   fn8,
   ifElse,
   int,
@@ -22,6 +23,7 @@ import {
   letIn,
   mapLit,
   mapOf,
+  matchEnum,
   matchOption,
   matchResult,
   matchSum,
@@ -77,6 +79,7 @@ import {
   RedirectError,
   RedirectUri,
   Refusal,
+  RegistrationSource,
   RequestBindingId,
   RequestId,
   RequestState,
@@ -295,6 +298,72 @@ export const checkDestination = fn2(
       ),
       none(NoRedirectReason),
       some(NoRedirectReason.of("MismatchedRedirectUri")),
+    ),
+);
+
+export const registrationSourceOf = fn1(
+  spec("registrationSourceOf", "認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする"),
+  param("client", ClientId),
+  RegistrationSource,
+  (client) =>
+    ifElse(
+      constraint(
+        {
+          id: "session/registration-source/preregistered",
+          title: "登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする",
+          basis: [byDecision(dec.registrationSourceRecorded), byDecision(dec.registeredClientFirst)],
+        },
+        registeredClients.keys().contains(client),
+      ),
+      RegistrationSource.of("Preregistered"),
+      RegistrationSource.of("Document"),
+    ),
+);
+
+export const registrationStillValid = fn1(
+  spec("registrationStillValid", "認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する"),
+  param("req", AuthRequest),
+  boolT,
+  (req) =>
+    matchEnum(
+      req.get("source"),
+      {
+        Preregistered: () =>
+          ifElse(
+            constraint(
+              {
+                id: "session/request/still-registered",
+                title: "事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である",
+                basis: [byDecision(dec.registrationSourceRecorded)],
+              },
+              registeredClients.keys().contains(req.get("client")),
+            ),
+            matchOption(
+              checkDestination.call(registeredClients.at(req.get("client")), req.get("redirectUri")),
+              { Some: () => bool(false), None: () => bool(true) },
+              {
+                id: "session/request/registered-destination-kept",
+                title: "事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である",
+                basis: [byDecision(dec.registrationSourceRecorded)],
+              },
+            ),
+            bool(false),
+          ),
+        Document: () =>
+          constraint(
+            {
+              id: "session/request/still-document",
+              title: "文書で始めたリクエストは、client_id に文書を使う間だけ有効である",
+              basis: [byDecision(dec.registrationSourceRecorded), byDecision(dec.clientDocumentSetting)],
+            },
+            usesMetadataDocument.call(req.get("client")),
+          ),
+      },
+      {
+        id: "session/request/validity-by-source",
+        title: "リクエストが今も有効かは、開始時の出どころごとに判定する",
+        basis: [byDecision(dec.registrationSourceRecorded)],
+      },
     ),
 );
 
@@ -805,23 +874,29 @@ export const consentPrompted = fn2(
     ),
 );
 
-export const consentMissing = fn4(
-  spec("consentMissing", "求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する"),
+export const consentMissing = fn5(
+  spec("consentMissing", "求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する"),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("source", RegistrationSource),
   param("scopes", setOf(ScopeToken)),
   boolT,
-  (consents, target, client, scopes) =>
+  (consents, target, client, source, scopes) =>
     matchOption(target, {
       Some: arm("account", (account) =>
         constraint(
           {
             id: "session/consent/missing",
-            title: "求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める",
-            basis: [partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"), byDecision(dec.consentRequiredDecision)],
+            title: "求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める",
+            basis: [
+              partial(rq.cimdDecisionScope, "同意をクライアントごとに記録することだけを扱う。resource パラメーターには対応していない。"),
+              partial(rq.rfcRepeatedAuthorization, "登録に対する同意を、文書で登録するクライアントのリクエストに使わない。文書で登録するクライアントと、登録済みの公開クライアントは認証しないが、同じ出どころの以前の同意があれば、画面を出さずに認可コードを返す。"),
+              byDecision(dec.consentRequiredDecision),
+              byDecision(dec.registrationSourceRecorded),
+            ],
           },
-          scopes.forall("scope", (scope) => consents.contains(Consent.make({ account, client, scope }))).not(),
+          scopes.forall("scope", (scope) => consents.contains(Consent.make({ account, client, source, scope }))).not(),
         )),
       None: because(
         { id: "session/consent/undetermined-needs-consent", title: "対象アカウントが決まらなければ、同意が必要とする", basis: [byDecision(dec.undeterminedTarget)] },
@@ -830,17 +905,18 @@ export const consentMissing = fn4(
     }),
 );
 
-export const needsConsent = fn6(
+export const needsConsent = fn7(
   spec("needsConsent", "同意が必要か判定する"),
   param("prompts", setOf(Prompt)),
   param("done", setOf(Operation)),
   param("consents", setOf(Consent)),
   param("target", optionOf(AccountId)),
   param("client", ClientId),
+  param("source", RegistrationSource),
   param("scopes", setOf(ScopeToken)),
   boolT,
-  (prompts, done, consents, target, client, scopes) =>
-    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, scopes)),
+  (prompts, done, consents, target, client, source, scopes) =>
+    consentPrompted.call(prompts, done).or(consentMissing.call(consents, target, client, source, scopes)),
 );
 
 export const nextOperation = fn4(
@@ -877,7 +953,7 @@ export const nextOperation = fn4(
       ifElse(
         constraint(
           { id: "session/operation-order/consent", title: "login の次に consent を判定する", basis: [byDecision(dec.operationOrder)] },
-          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client"), req.get("scopes")),
+          needsConsent.call(prompts, done, ctx.get("consents"), target, req.get("client"), req.get("source"), req.get("scopes")),
         ),
         Decision.of("NeedsOperation", Operation.of("Consent")),
         matchOption(
@@ -1070,6 +1146,7 @@ export const startRequest = fn6(
       AuthRequest.make({
         binding,
         client: params.get("client"),
+        source: registrationSourceOf.call(params.get("client")),
         redirectUri: params.get("redirectUri"),
         scopes: requestedScopes.call(params.get("scope")),
         prompts,
@@ -1205,7 +1282,7 @@ export const requestFresh = fn2(
 );
 
 export const acceptOperation = fn5(
-  spec("acceptOperation", "操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける"),
+  spec("acceptOperation", "操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける"),
   param("req", AuthRequest),
   param("presented", optionOf(RequestBindingId)),
   param("ctx", Context),
@@ -1218,6 +1295,9 @@ export const acceptOperation = fn5(
       err(PendingState, Refusal.of("WrongBrowser")),
     ifElse(
       requestFresh.call(req, now).not(),
+      err(PendingState, Refusal.of("NotPending")),
+    ifElse(
+      registrationStillValid.call(req).not(),
       err(PendingState, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
@@ -1250,7 +1330,7 @@ export const acceptOperation = fn5(
           title: "操作は、操作待ちのリクエストだけが受け付ける",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ))),
+      )))),
 );
 
 export const settle = fn5(
@@ -1438,7 +1518,7 @@ export const giveConsent = fn5(
                   settle.call(
                     req,
                     ctx.with({
-                      consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account: target, client: req.get("client"), scope }))),
+                      consents: ctx.get("consents").union(req.get("scopes").map("scope", (scope) => Consent.make({ account: target, client: req.get("client"), source: req.get("source"), scope }))),
                     }),
                     target,
                     pending.get("done").union(setLit(Operation, Operation.of("Consent"))),
@@ -1513,6 +1593,9 @@ export const cancelRequest = fn3(
     ifElse(
       requestFresh.call(req, now).not(),
       err(AuthRequest, Refusal.of("NotPending")),
+    ifElse(
+      registrationStillValid.call(req).not(),
+      err(AuthRequest, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
         {
@@ -1539,7 +1622,7 @@ export const cancelRequest = fn3(
           title: "取り消せるのは、操作待ちのリクエストだけである",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ))),
+      )))),
 );
 
 export const completeRequest = fn5(
@@ -1556,6 +1639,9 @@ export const completeRequest = fn5(
       err(Started, Refusal.of("WrongBrowser")),
     ifElse(
       requestFresh.call(req, now).not(),
+      err(Started, Refusal.of("NotPending")),
+    ifElse(
+      registrationStillValid.call(req).not(),
       err(Started, Refusal.of("NotPending")),
       matchSum(
         req.get("state"),
@@ -1583,7 +1669,7 @@ export const completeRequest = fn5(
           title: "発行を完了できるのは、操作待ちのリクエストだけである",
           basis: [byDecision(dec.pendingOnly)],
         },
-      ))),
+      )))),
 );
 
 export const logoutAccount = fn2(
@@ -1980,7 +2066,7 @@ export const grantOf = fn4(
 );
 
 export const ruleFns = [
-  s256Challenge, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...idTokenFns, ...clientDocumentFns, discoveredRegistrationOf, registrationOf, ...clientAuthFns, ...parameterFns, checkDestination, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
+  s256Challenge, requestLifetimeAllowed, requestExpiryAt, ...secretFns, ...redirectUriFns, ...idTokenFns, ...clientDocumentFns, discoveredRegistrationOf, registrationOf, ...clientAuthFns, ...parameterFns, checkDestination, registrationSourceOf, registrationStillValid, promptOfToken, parsePrompt, hasPromptConflict, effectivePrompts,
   hintMismatch, candidates, soleCandidate, selectableAccounts, needsCreate, needsSelect, promptedLogin, sessionMissing, expiredAuth,
   authenticatedInRequest, authStale, requestLoginOutdated, needsLogin, consentPrompted, consentMissing, needsConsent, nextOperation, errorFor, authTimeOf, authorize,
   startFailureOf, startRequest, originMatches, requestFresh, acceptOperation, settle, authenticationFor, selectAccount, loginAccount, giveConsent, registerAccount,

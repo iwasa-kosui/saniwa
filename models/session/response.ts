@@ -1,5 +1,5 @@
 import {
-  applies, arm, because, bool, byDecision, constraint, fn1, fn2, fn3, fn4, fn5, fn8, ifElse, intT, letIn, mapOf, matchEnum, matchOption, matchSum, none,
+  applies, arm, because, bool, boolT, byDecision, constraint, fn1, fn2, fn3, fn4, fn5, fn8, ifElse, intT, letIn, mapOf, matchEnum, matchOption, matchSum, none,
   optionOf, setOf, some,
 } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
@@ -9,7 +9,7 @@ import * as dec from "./decisions.ts";
 import { errorCodeOf, errorPage, pageReasonOf, redirectOf, successStatus } from "./http.ts";
 import { recordedRequest, removedRequestCookies, requestCookieLimitFns } from "./request-cookie-limit.ts";
 import * as rq from "./requirements.ts";
-import { candidates, nextOperation, originMatches, requestFresh, selectableAccounts, soleCandidate } from "./rules.ts";
+import { candidates, nextOperation, originMatches, registrationStillValid, requestFresh, selectableAccounts, soleCandidate } from "./rules.ts";
 import {
   AccountId, AuthorizationCode, AuthorizationResponse, AuthorizationResponseInput, AuthorizationResult, AuthRequest, BrowserSecret, ConsentScreen, Context,
   Failure, InteractionPage, LoginTarget, Operation, PageReason, PendingState, Refusal, RequestBindingId, RequestCookie, RequestId, RequestSecret, Screen, SignInResponse, StartResponse,
@@ -142,10 +142,34 @@ export const availableRequest = fn2(
     }),
 );
 
+export const registrationWithdrawn = fn1(
+  spec("registrationWithdrawn", "操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する"),
+  param("req", AuthRequest),
+  boolT,
+  (req) =>
+    matchSum(req.get("state"), {
+      Pending: () => registrationStillValid.call(req).not(),
+      Issued: () => bool(false),
+      Failed: arm("failure", (failure) =>
+        matchSum(failure, {
+          Redirected: () => registrationStillValid.call(req).not(),
+          NotRedirected: () => bool(false),
+        }, {
+          id: "session/response/withdrawn-redirect",
+          title: "失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する",
+          basis: [byDecision(dec.registrationSourceRecorded)],
+        })),
+    }, {
+      id: "session/response/withdrawn-by-state",
+      title: "発行済みのリクエストの応答は、クライアントの有効性で変えない",
+      basis: [byDecision(dec.registrationSourceRecorded), byDecision(dec.codeShownOnce)],
+    }),
+);
+
 export const authorizationResponse = fn1(
   spec(
     "authorizationResponse",
-    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める",
+    "認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める",
   ),
   param("input", AuthorizationResponseInput),
   AuthorizationResponse,
@@ -215,7 +239,19 @@ export const authorizationResponse = fn1(
             },
             originMatches.call(input.get("presented"), req),
           ),
-          responseFor(req),
+          letIn("answered", responseFor(req), (answered) =>
+            ifElse(
+              constraint(
+                {
+                  id: "session/response/registration-withdrawn",
+                  title: "開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す",
+                  basis: [byDecision(dec.registrationSourceRecorded)],
+                },
+                registrationWithdrawn.call(req),
+              ),
+              AuthorizationResponse.of("ShowError", errorPage.call(PageReason.of("UnknownClient"))),
+              answered,
+            )),
           unavailable(),
         )),
       None: because(
@@ -382,5 +418,5 @@ export const signInResponse = fn8(
       })),
 );
 
-export const responseFns = [loginTargetOf, interactionScreen, failureResponse, availableRequest, authorizationResponse, requestCookieOf, ...requestCookieLimitFns, startResponse, loginCookieOf, signInResponse] as const;
+export const responseFns = [loginTargetOf, interactionScreen, failureResponse, availableRequest, registrationWithdrawn, authorizationResponse, requestCookieOf, ...requestCookieLimitFns, startResponse, loginCookieOf, signInResponse] as const;
 export const responsePublicFns = [authorizationResponse] as const;

@@ -28,7 +28,7 @@ const pending = (selected: Value = none, done: readonly string[] = []): Value =>
 
 const request = (changed: Readonly<Record<string, Value>> = {}): Value =>
   record({
-    binding: "h1", client: "c1", redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
+    binding: "h1", client: "c1", source: tag("Preregistered"), redirectUri: uri, scopes: set("openid"), prompts: set(), maxAge: none, idTokenHint: none,
     codeChallenge: none, nonce: none, clientState: some("s1"), expiresAt: 4, state: pending(), ...changed,
   });
 
@@ -117,7 +117,7 @@ describe("操作待ちのリクエストへの応答", () => {
   });
 
   it("必要な操作が済んでいれば、発行の完了を求める", () => {
-    const ready = record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: "c1", scope: "openid" })) });
+    const ready = record({ accounts: set("a1"), session: { kind: "map", entries: [["a1", 0]] }, consents: set(record({ account: "a1", client: "c1", source: tag("Preregistered"), scope: "openid" })) });
     expect(respond({ context: ready })).toBe(key(tag("Complete")));
     expect(respond({ context: ready, refusal: some(tag("NotNextOperation")) })).toBe(key(tag("Complete")));
   });

@@ -1072,6 +1072,37 @@ public final class SessionProvider {
     return Option.some(NoRedirectReason.MISMATCHED_REDIRECT_URI);
   }
 
+  /** 認可の開始で、client_id の登録内容の出どころを決める。登録済みの client_id は事前の登録とし、ほかは文書とする */
+  public RegistrationSource registrationSourceOf(ClientId client) {
+    Valid.all(client);
+    // session/registration-source/preregistered: 登録済みの client_id の出どころは事前の登録とし、登録済みでない client_id の出どころは文書とする
+    if (config.registeredClients().containsKey(client)) {
+      return RegistrationSource.PREREGISTERED;
+    }
+    return RegistrationSource.DOCUMENT;
+  }
+
+  /** 認可リクエストのクライアントが、開始時の出どころのまま、今も有効か判定する */
+  public boolean registrationStillValid(AuthRequest req) {
+    Valid.all(req);
+    // session/request/validity-by-source: リクエストが今も有効かは、開始時の出どころごとに判定する
+    return switch (req.source()) {
+      case PREREGISTERED -> {
+        // session/request/still-registered: 事前の登録で始めたリクエストは、client_id が今も登録済みの間だけ有効である
+        if (config.registeredClients().containsKey(req.client())) {
+          // session/request/registered-destination-kept: 事前の登録で始めたリクエストは、redirect_uri が今の登録内容と一致する間だけ有効である
+          yield switch (checkDestination(config.registeredClients().get(req.client()), req.redirectUri())) {
+            case Option.Some(var ignored) -> false;
+            case Option.None() -> true;
+          };
+        }
+        yield false;
+      }
+      // session/request/still-document: 文書で始めたリクエストは、client_id に文書を使う間だけ有効である
+      case DOCUMENT -> usesMetadataDocument(req.client());
+    };
+  }
+
   /** prompt の値の文字列を列挙値へ変換する。大文字小文字を区別する */
   public Option<Prompt> promptOfToken(PromptToken token) {
     Valid.all(token);
@@ -1333,18 +1364,19 @@ public final class SessionProvider {
     return prompts.contains(Prompt.CONSENT) && !done.contains(Operation.CONSENT);
   }
 
-  /** 求められた scope のうち、対象アカウントがクライアントに同意していないものがあるか判定する */
+  /** 求められた scope のうち、対象アカウントが、同じ出どころのクライアントに同意していないものがあるか判定する */
   public boolean consentMissing(
     ValueSet<Consent> consents,
     Option<AccountId> target,
     ClientId client,
+    RegistrationSource source,
     ValueSet<ScopeToken> scopes
   ) {
-    Valid.all(consents, target, client, scopes);
+    Valid.all(consents, target, client, source, scopes);
     return switch (target) {
-      // session/consent/missing: 求められた scope のどれかに、対象アカウントとクライアントの組の同意が無ければ、prompt が無くても同意を求める
+      // session/consent/missing: 求められた scope のどれかに、対象アカウント、クライアント、登録内容の出どころの組の同意が無ければ、prompt が無くても同意を求める
       case Option.Some(var account) -> !scopes.allMatch(
-        scope -> consents.contains(new Consent(account, client, scope))
+        scope -> consents.contains(new Consent(account, client, source, scope))
       );
       // session/consent/undetermined-needs-consent: 対象アカウントが決まらなければ、同意が必要とする
       case Option.None() -> true;
@@ -1358,10 +1390,11 @@ public final class SessionProvider {
     ValueSet<Consent> consents,
     Option<AccountId> target,
     ClientId client,
+    RegistrationSource source,
     ValueSet<ScopeToken> scopes
   ) {
-    Valid.all(prompts, done, consents, target, client, scopes);
-    return consentPrompted(prompts, done) || consentMissing(consents, target, client, scopes);
+    Valid.all(prompts, done, consents, target, client, source, scopes);
+    return consentPrompted(prompts, done) || consentMissing(consents, target, client, source, scopes);
   }
 
   /** 次に必要な操作を、状態から導出する。順序は create、select_account、login、consent */
@@ -1385,7 +1418,7 @@ public final class SessionProvider {
       return new Decision.NeedsOperation(Operation.LOGIN);
     }
     // session/operation-order/consent: login の次に consent を判定する
-    if (needsConsent(prompts, done, ctx.consents(), target, req.client(), req.scopes())) {
+    if (needsConsent(prompts, done, ctx.consents(), target, req.client(), req.source(), req.scopes())) {
       return new Decision.NeedsOperation(Operation.CONSENT);
     }
     // session/target/ready-or-login: 必要な操作が無く対象アカウントが決まっていれば準備完了とし、決まっていなければ認証を求める
@@ -1483,6 +1516,7 @@ public final class SessionProvider {
         new AuthRequest(
           binding,
           params.client(),
+          registrationSourceOf(params.client()),
           params.redirectUri(),
           requestedScopes(params.scope()),
           ValueSet.of(),
@@ -1502,6 +1536,7 @@ public final class SessionProvider {
           new AuthRequest(
             binding,
             params.client(),
+            registrationSourceOf(params.client()),
             params.redirectUri(),
             requestedScopes(params.scope()),
             ValueSet.of(),
@@ -1521,6 +1556,7 @@ public final class SessionProvider {
             new AuthRequest(
               binding,
               params.client(),
+              registrationSourceOf(params.client()),
               params.redirectUri(),
               requestedScopes(params.scope()),
               ValueSet.of(),
@@ -1540,6 +1576,7 @@ public final class SessionProvider {
               new AuthRequest(
                 binding,
                 params.client(),
+                registrationSourceOf(params.client()),
                 params.redirectUri(),
                 requestedScopes(params.scope()),
                 ValueSet.of(),
@@ -1561,6 +1598,7 @@ public final class SessionProvider {
                   new AuthRequest(
                     binding,
                     params.client(),
+                    registrationSourceOf(params.client()),
                     params.redirectUri(),
                     requestedScopes(params.scope()),
                     prompts,
@@ -1584,6 +1622,7 @@ public final class SessionProvider {
                   new AuthRequest(
                     binding,
                     params.client(),
+                    registrationSourceOf(params.client()),
                     params.redirectUri(),
                     requestedScopes(params.scope()),
                     prompts,
@@ -1603,6 +1642,7 @@ public final class SessionProvider {
               AuthRequest base = new AuthRequest(
                 binding,
                 params.client(),
+                registrationSourceOf(params.client()),
                 params.redirectUri(),
                 requestedScopes(params.scope()),
                 prompts,
@@ -1650,7 +1690,7 @@ public final class SessionProvider {
     return now < req.expiresAt();
   }
 
-  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、次に必要な操作と一致するときだけ受け付ける */
+  /** 操作を受け付けられるか判定する。リクエストの Cookie の値が一致し、期限内の操作待ちで、クライアントが開始時の出どころのまま有効で、次に必要な操作と一致するときだけ受け付ける */
   public Result<PendingState, Refusal> acceptOperation(
     AuthRequest req,
     Option<RequestBindingId> presented,
@@ -1663,6 +1703,9 @@ public final class SessionProvider {
       return Result.err(Refusal.WRONG_BROWSER);
     }
     if (!requestFresh(req, now)) {
+      return Result.err(Refusal.NOT_PENDING);
+    }
+    if (!registrationStillValid(req)) {
       return Result.err(Refusal.NOT_PENDING);
     }
     // session/operation/pending-only: 操作は、操作待ちのリクエストだけが受け付ける
@@ -1829,7 +1872,7 @@ public final class SessionProvider {
             settle(
               req,
               ctx.withConsents(
-                ctx.consents().union(req.scopes().map(scope -> new Consent(target, req.client(), scope)))
+                ctx.consents().union(req.scopes().map(scope -> new Consent(target, req.client(), req.source(), scope)))
               ),
               target,
               pending.done().union(ValueSet.of(Operation.CONSENT)),
@@ -1880,6 +1923,9 @@ public final class SessionProvider {
     if (!requestFresh(req, now)) {
       return Result.err(Refusal.NOT_PENDING);
     }
+    if (!registrationStillValid(req)) {
+      return Result.err(Refusal.NOT_PENDING);
+    }
     // session/cancel/pending-only: 取り消せるのは、操作待ちのリクエストだけである
     return switch (req.state()) {
       // session/cancel/access-denied: 利用者が取り消したら、access_denied で失敗にする
@@ -1904,6 +1950,9 @@ public final class SessionProvider {
       return Result.err(Refusal.WRONG_BROWSER);
     }
     if (!requestFresh(req, now)) {
+      return Result.err(Refusal.NOT_PENDING);
+    }
+    if (!registrationStillValid(req)) {
       return Result.err(Refusal.NOT_PENDING);
     }
     // session/complete/pending-only: 発行を完了できるのは、操作待ちのリクエストだけである
@@ -2517,15 +2566,29 @@ public final class SessionProvider {
     };
   }
 
-  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める */
+  /** 操作待ちのリクエストか、失敗をリダイレクトで返すと決めたリクエストで、クライアントが開始時の出どころのまま有効でないか判定する */
+  public boolean registrationWithdrawn(AuthRequest req) {
+    Valid.all(req);
+    // session/response/withdrawn-by-state: 発行済みのリクエストの応答は、クライアントの有効性で変えない
+    return switch (req.state()) {
+      case RequestState.Pending(var ignored) -> !registrationStillValid(req);
+      case RequestState.Issued(var ignored) -> false;
+      // session/response/withdrawn-redirect: 失敗のリクエストは、リダイレクトで返すと決めたものだけを、クライアントの有効性で判定する
+      case RequestState.Failed(var failure) -> switch (failure) {
+        case Failure.Redirected(var ignored) -> !registrationStillValid(req);
+        case Failure.NotRedirected(var ignored) -> false;
+      };
+    };
+  }
+
+  /** 認可リクエストの状態と、操作したブラウザから、ブラウザに返す応答を決める。request には、識別子に対応するリクエストが無ければ None を渡す。期限を過ぎたリクエストには、存在しないリクエストと同じ応答を返す。操作待ちか、リダイレクトで返すと決めた失敗のリクエストで、クライアントが開始時の出どころのまま有効でなければ、リダイレクトせずに、理由を UnknownClient とする画面を返す。presented には、ブラウザが送ったリクエストの Cookie の値のダイジェストを渡し、Cookie が無ければ None を渡す。issued には、この操作で発行した認可コードを渡し、refusal には、この操作を拒否した理由を渡す。画面の discovered は、文書で登録したクライアントのときだけ Some になり、その値は clientPresentation が決める */
   public AuthorizationResponse authorizationResponse(AuthorizationResponseInput input) {
     Valid.all(input);
     return switch (availableRequest(input.request(), input.now())) {
       case Option.Some(var req) -> {
         // session/response/same-browser: リクエストの状態に応じた応答は、開始時に発行した Cookie の値を示すブラウザにだけ返し、ほかのブラウザには固定の画面を返す
         if (originMatches(input.presented(), req)) {
-          // session/http/authorization-response: 操作待ちなら次の手順を求め、コードを発行したか失敗したら、その結果をブラウザに返す
-          yield switch (req.state()) {
+          AuthorizationResponse answered = /* session/http/authorization-response */ switch (req.state()) {
             // session/response/next-step: 操作待ちなら、次に必要な操作の画面を返し、必要な操作が済んでいれば、発行の完了を求める
             case RequestState.Pending(var pending) -> switch (nextOperation(
               req,
@@ -2557,6 +2620,11 @@ public final class SessionProvider {
             };
             case RequestState.Failed(var failure) -> failureResponse(req, failure);
           };
+          // session/response/registration-withdrawn: 開始時の出どころでクライアントが有効でないリクエストには、操作の画面も失敗のリダイレクトも返さず、未知のクライアントの画面を返す
+          if (registrationWithdrawn(req)) {
+            yield new AuthorizationResponse.ShowError(errorPage(PageReason.UNKNOWN_CLIENT));
+          }
+          yield answered;
         }
         yield new AuthorizationResponse.ShowError(errorPage(PageReason.UNKNOWN_REQUEST));
       }
