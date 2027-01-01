@@ -5,7 +5,7 @@ import saniwa.runtime.Constraint;
 import saniwa.runtime.ParseError;
 import saniwa.runtime.Result;
 
-/** session/acr-value/format: 認証の水準を表す値は、スキームを持つ絶対 URI である */
+/** session/acr-value/format: 認証の水準を表す値は、スキームを持つ URI である */
 public record AcrValue(String value) {
   private static final Constraint<String> CONSTRAINT =
     Constraint.of("AcrValue", Constraint.absoluteUri());

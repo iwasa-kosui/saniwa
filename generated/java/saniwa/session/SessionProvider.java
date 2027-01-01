@@ -511,6 +511,22 @@ public final class SessionProvider {
     };
   }
 
+  /** 認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す */
+  public Option<AcrValue> acrOf(long authTime) {
+    Valid.all(authTime);
+    return switch (config.authenticationContext()) {
+      case Option.Some(var context) -> {
+        // session/id-token/acr-after-switch: 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+        if (authTime > context.satisfiedByLoginsAfter()) {
+          yield Option.some(context.value());
+        }
+        yield Option.none();
+      }
+      // session/id-token/acr-unconfigured: 認証の水準を設定していなければ、acr を返さない
+      case Option.None() -> Option.none();
+    };
+  }
+
   /** 交換するコードと現在時刻から、ID Token の内容を作る */
   public IdTokenClaims idTokenClaimsOf(Code code, long now) {
     Valid.all(code, now);
@@ -522,7 +538,7 @@ public final class SessionProvider {
       now,
       code.authTime(),
       nonceClaimOf(code),
-      config.authenticationContext()
+      acrOf(code.authTime())
     );
   }
 
@@ -1874,7 +1890,7 @@ public final class SessionProvider {
       REQUEST_OBJECT_SUPPORTED,
       ISS_IN_RESPONSE_SUPPORTED,
       /* session/discovery/acr-values */ switch (config.authenticationContext()) {
-        case Option.Some(var value) -> Option.some(ValueSet.of(value));
+        case Option.Some(var context) -> Option.some(ValueSet.of(context.value()));
         case Option.None() -> Option.none();
       }
     );

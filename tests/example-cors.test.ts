@@ -52,7 +52,7 @@ const config = createProviderConfig(ServerUri.from(issuer), [
     ClientAuthentication.NoAuthentication,
     ApplicationType.Native,
   )),
-]);
+], int(0));
 
 const issuance = createIssuance(systemRandom);
 const registered = AccountDirectory.register(
@@ -200,7 +200,7 @@ describe("許可するオリジン", () => {
   it("URL として解析できないリダイレクト URI があっても設定を作成し、ほかの URI のオリジンだけを許可する", () => {
     const { browserOrigins } = createProviderConfig(ServerUri.from(issuer), [
       clientOf("public", registrationOf(["https://1.2.3.400/cb", "https://valid.test/callback"])),
-    ]);
+    ], int(0));
     expect(BrowserOrigins.match(browserOrigins, "https://valid.test")).toEqual(some("https://valid.test"));
     expect(BrowserOrigins.match(browserOrigins, "https://1.2.3.400")).toEqual(none());
   });

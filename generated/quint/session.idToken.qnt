@@ -1,6 +1,6 @@
 module session {
-  // 検査範囲 idToken: コードの交換で作る ID Token の内容と、認証の水準の公開。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない。acr は設定の値と一致し、メタデータの公開と食い違わない
-  // 対象: 不変条件 idTokenBound、acrAnnounced、singleExchange。到達確認 reachIdTokenNonce
+  // 検査範囲 idToken: コードの交換で作る ID Token の内容。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない
+  // 対象: 不変条件 idTokenBound、singleExchange。到達確認 reachIdTokenNonce
   // 影響錐の縮約で除いた状態変数: accounts、events、cancellations、replayed、submissions、knownCodes、knownTokens、attackerGrants、clientLogins、failedOperations、renewedCookies、emptiedCookies、browserJar、browserRequestJar、browserTabs、attackerKnownCookies、attackerCompletedCookies、attackerKnownRequestCookies、attackerKnownAccounts、attackerReceivedPages、attackerCodeReceivedRequests
   type AccountId = str
   type BrowserId = str
@@ -55,20 +55,16 @@ module session {
   type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
   type Nonce = str
   type ServerUri = str
-  type IdTokenClaims = { issuer: ServerUri, subject: AccountId, audience: ClientId, expiresAt: int, issuedAt: int, authTime: int, nonce: Option_Nonce, acr: Option_AcrValue }
+  type IdTokenClaims = { issuer: ServerUri, subject: AccountId, audience: ClientId, expiresAt: int, issuedAt: int, authTime: int, nonce: Option_Nonce }
   type ScopeParam = str
   type ResponseTypeParam = str
   type ChallengeMethodParam = str
   type RequestObjectUse = | RequestObjectUse_Absent | RequestObjectUse_Request | RequestObjectUse_RequestUri
-  type ProviderMetadata = { claimsSupported: Set[ClaimName], acrValuesSupported: Option_Set_AcrValue }
   type AuthorizationCode = str
   type AccessToken = str
   type RequestSecret = str
   type SecretDigest = str
-  type ClaimName = str
-  type AcrValue = str
   type Option_AccountId = | Option_AccountId_Some(AccountId) | Option_AccountId_None
-  type Option_AcrValue = | Option_AcrValue_Some(AcrValue) | Option_AcrValue_None
   type Option_ApplicationType = | Option_ApplicationType_Some(ApplicationType) | Option_ApplicationType_None
   type Option_Authentication = | Option_Authentication_Some(Authentication) | Option_Authentication_None
   type Option_Code = | Option_Code_Some(Code) | Option_Code_None
@@ -79,7 +75,6 @@ module session {
   type Option_Nonce = | Option_Nonce_Some(Nonce) | Option_Nonce_None
   type Option_RedirectError = | Option_RedirectError_Some(RedirectError) | Option_RedirectError_None
   type Option_RequestBindingId = | Option_RequestBindingId_Some(RequestBindingId) | Option_RequestBindingId_None
-  type Option_Set_AcrValue = | Option_Set_AcrValue_Some(Set[AcrValue]) | Option_Set_AcrValue_None
   type Option_UriFragment = | Option_UriFragment_Some(UriFragment) | Option_UriFragment_None
   type Option_UriQuery = | Option_UriQuery_Some(UriQuery) | Option_UriQuery_None
   type Option_UriUserinfo = | Option_UriUserinfo_Some(UriUserinfo) | Option_UriUserinfo_None
@@ -90,18 +85,12 @@ module session {
   pure val codeLifetime: Duration = 2
   pure val issuer: ServerUri = "server_issuer"
   pure val idTokenLifetime: Duration = 3600
-  pure val authenticationContext: Option_AcrValue = Option_AcrValue_Some("acr_password")
   pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
   pure val supportedChallengeMethods: Set[ChallengeMethodParam] = Set("method_s256")
   pure val supportedScopes: Set[Scope] = Set(Scope_Openid, Scope_Profile, Scope_Email, Scope_Address, Scope_Phone)
-  pure val profileClaims: Set[ClaimName] = Set("claim_name", "claim_family_name", "claim_given_name", "claim_middle_name", "claim_nickname", "claim_preferred_username", "claim_profile", "claim_picture", "claim_website", "claim_gender", "claim_birthdate", "claim_zoneinfo", "claim_locale", "claim_updated_at")
-  pure val emailClaims: Set[ClaimName] = Set("claim_email", "claim_email_verified")
-  pure val addressClaims: Set[ClaimName] = Set("claim_address")
-  pure val phoneClaims: Set[ClaimName] = Set("claim_phone_number", "claim_phone_number_verified")
-  pure val subjectClaims: Set[ClaimName] = Set("claim_sub")
   pure val browserIds: Set[BrowserId] = Set("b1")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2")
   pure val requestIds: Set[RequestId] = Set("q1", "q2")
@@ -281,7 +270,7 @@ module session {
   }
   
   // 交換するコードと現在時刻から、ID Token の内容を作る
-  pure def idTokenClaimsOf(code: Code, now: int): IdTokenClaims = { issuer: issuer, subject: code.account, audience: code.client, expiresAt: (now + idTokenLifetime), issuedAt: now, authTime: code.authTime, nonce: nonceClaimOf(code), acr: authenticationContext }
+  pure def idTokenClaimsOf(code: Code, now: int): IdTokenClaims = { issuer: issuer, subject: code.account, audience: code.client, expiresAt: (now + idTokenLifetime), issuedAt: now, authTime: code.authTime, nonce: nonceClaimOf(code) }
   
   // scope の空白で区切った値のうち、対応するものを集める。大文字小文字を区別し、ほかの値は無視する
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
@@ -673,20 +662,6 @@ module session {
   // コードの交換の成功を検査用の履歴として記録する
   pure def grantOf(codeId: CodeId, input: ExchangeInput, tokenId: TokenId, now: int): Grant = { code: codeId, token: tokenId, client: input.client, at: now }
   
-  // OP のメタデータを、設定と、検証に使う定数から作る。組み込むアプリケーションは、このメタデータを返す discovery の成功の応答と、JWK Set の成功の応答に、状態コードとして successStatus を使う
-  // 制約 session/discovery/acr-claim: 認証の水準を設定した場合だけ、claims_supported に acr を加える
-  //   出典: saniwa/id-token/acr 設計判断
-  // 制約 session/discovery/acr-values: 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
-  //   出典: oidc-discovery/metadata/acr-values-supported OpenID Connect Discovery 1.0 3 (OPTIONAL)
-  //   出典: saniwa/id-token/acr 設計判断
-  pure val providerMetadata: ProviderMetadata = { claimsSupported: subjectClaims.union(profileClaims).union(emailClaims).union(addressClaims).union(phoneClaims).union(match authenticationContext {
-    | Option_AcrValue_Some(_) => Set("claim_acr")
-    | Option_AcrValue_None => Set()
-  }), acrValuesSupported: match authenticationContext {
-    | Option_AcrValue_Some(value) => Option_Set_AcrValue_Some(Set(value))
-    | Option_AcrValue_None => Option_Set_AcrValue_None
-  } }
-  
   var sessions: (BrowserId -> (AccountId -> int))
   var consents: Set[Consent]
   var requests: (RequestId -> AuthRequest)
@@ -878,20 +853,9 @@ module session {
   //   出典: saniwa/id-token/auth-time-always 設計判断
   val idTokenBound = grants.forall(grant => issuances.exists(issuance => ((((((((issuance.code == grant.code) and (tokens.get(grant.token).idToken.issuer == issuer)) and (tokens.get(grant.token).idToken.subject == issuance.account)) and (tokens.get(grant.token).idToken.audience == grant.client)) and (tokens.get(grant.token).idToken.authTime == issuance.authTime)) and (tokens.get(grant.token).idToken.nonce == requests.get(issuance.request).nonce)) and (tokens.get(grant.token).idToken.issuedAt == grant.at)) and (tokens.get(grant.token).idToken.expiresAt == (grant.at + idTokenLifetime)))))
   
-  // 制約 session/invariant/acr-announced: 交換で作るすべての ID Token の acr は、設定の認証の水準と一致する。値があれば、メタデータの acr_values_supported はその値だけで、claims_supported は acr を含む。値が無ければ、acr_values_supported は省き、claims_supported は acr を含まない
-  //   出典: oidc-core/id-token/acr OpenID Connect Core 1.0 2 (OPTIONAL)
-  //   出典: oidc-discovery/metadata/acr-values-supported OpenID Connect Discovery 1.0 3 (OPTIONAL)
-  //   出典: oidc-discovery/metadata/claims-supported OpenID Connect Discovery 1.0 3 (RECOMMENDED)
-  //   出典: saniwa/id-token/acr 設計判断
-  val acrAnnounced = grants.forall(grant => ((tokens.get(grant.token).idToken.acr == authenticationContext) and (match authenticationContext {
-    | Option_AcrValue_Some(value) => ((providerMetadata.acrValuesSupported == Option_Set_AcrValue_Some(Set(value))) and providerMetadata.claimsSupported.contains("claim_acr"))
-    | Option_AcrValue_None => ((providerMetadata.acrValuesSupported == Option_Set_AcrValue_None) and not(providerMetadata.claimsSupported.contains("claim_acr")))
-  })))
-  
   val allInvariants = and {
     singleExchange,
     idTokenBound,
-    acrAnnounced,
   }
   
   // 認証より後の時刻に、nonce を含む ID Token を発行できる

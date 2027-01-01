@@ -1053,9 +1053,18 @@ export const RegistrationFindings = {
     } as RegistrationFindings),
 };
 
-/** session/acr-value/format: 認証の水準を表す値は、スキームを持つ絶対 URI である */
+/** session/acr-value/format: 認証の水準を表す値は、スキームを持つ URI である */
 export type AcrValue = $.Brand<string, "AcrValue">;
 export const AcrValue = $.uriType<AcrValue>("AcrValue", {});
+
+export type AuthenticationContext = $.Brand<{
+  readonly value: AcrValue;
+  readonly satisfiedByLoginsAfter: $.Int;
+}, "AuthenticationContext">;
+export const AuthenticationContext = {
+  of: (fields: $.Fields<AuthenticationContext>): AuthenticationContext =>
+    ({ value: fields.value, satisfiedByLoginsAfter: fields.satisfiedByLoginsAfter } as AuthenticationContext),
+};
 
 /** session/uri-parts/path-segment: パスを区切った要素は ASCII の文字列である */
 export type PathSegment = $.Brand<string, "PathSegment">;
@@ -1779,8 +1788,8 @@ export type Config = {
   readonly issuer: ServerUri;
   /** session/id-token/lifetime: ID Token の有効期間を1時間とする */
   readonly idTokenLifetime: Duration;
-  /** session/config/authentication-context: すべてのログインが満たす認証の水準を、配備ごとに1つまで決める */
-  readonly authenticationContext: $.Option<AcrValue>;
+  /** session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める */
+  readonly authenticationContext: $.Option<AuthenticationContext>;
   /** session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する */
   readonly registeredClients: $.ValueMap<ClientId, ClientRegistration>;
   /** session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める */
@@ -1795,7 +1804,9 @@ export const modelConfig: Config = {
   requestCookieLimit: $.int(2),
   issuer: "https://op.example" as ServerUri,
   idTokenLifetime: 3600 as Duration,
-  authenticationContext: $.some<AcrValue>("https://op.example/acr/password" as AcrValue),
+  authenticationContext: $.some<AuthenticationContext>(
+    AuthenticationContext.of({ value: "https://op.example/acr/password" as AcrValue, satisfiedByLoginsAfter: $.int(1) })
+  ),
   registeredClients: $.ValueMap.of<ClientId, ClientRegistration>(
     [
       "c1" as ClientId,
@@ -2264,6 +2275,25 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
+  /** 認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す */
+  const acrOf = (authTime: $.Int): $.Option<AcrValue> => {
+    const $1 = authenticationContext;
+    switch ($1.kind) {
+      case "Some": {
+        const context = $1.value;
+        // session/id-token/acr-after-switch: 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+        if (authTime > context.satisfiedByLoginsAfter) {
+          return $.some<AcrValue>(context.value);
+        }
+        return $.none<AcrValue>();
+      }
+      case "None": {
+        // session/id-token/acr-unconfigured: 認証の水準を設定していなければ、acr を返さない
+        return $.none<AcrValue>();
+      }
+    }
+  };
+
   /** 交換するコードと現在時刻から、ID Token の内容を作る */
   const idTokenClaimsOf = (code: Code, now: $.Int): IdTokenClaims => {
     return IdTokenClaims.of({
@@ -2274,7 +2304,7 @@ export const create = (externs: Externs, config: Config) => {
       issuedAt: now,
       authTime: code.authTime,
       nonce: nonceClaimOf(code),
-      acr: authenticationContext
+      acr: acrOf(code.authTime)
     });
   };
 
@@ -3960,8 +3990,8 @@ export const create = (externs: Externs, config: Config) => {
         const $2 = authenticationContext;
         switch ($2.kind) {
           case "Some": {
-            const value = $2.value;
-            return $.some<$.ValueSet<AcrValue>>($.ValueSet.of<AcrValue>(value));
+            const context = $2.value;
+            return $.some<$.ValueSet<AcrValue>>($.ValueSet.of<AcrValue>(context.value));
           }
           case "None": {
             return $.none<$.ValueSet<AcrValue>>();
@@ -5536,6 +5566,7 @@ export const create = (externs: Externs, config: Config) => {
     issuerAllowed,
     idTokenLifetimeAllowed,
     nonceClaimOf,
+    acrOf,
     idTokenClaimsOf,
     scopeToken,
     requestedScopes,

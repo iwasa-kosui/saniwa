@@ -35,6 +35,7 @@ import saniwa.runtime.ValueMap;
 import saniwa.runtime.ValueSet;
 import saniwa.session.AccountId;
 import saniwa.session.AcrValue;
+import saniwa.session.AuthenticationContext;
 import saniwa.session.ClaimName;
 import saniwa.session.ClientCredentials;
 import saniwa.session.ClientId;
@@ -526,22 +527,26 @@ public final class Harness {
         check("スキームの無い acr を拒否する: " + input, AcrValue.parse(input) instanceof Result.Err);
       }
       Config valid = Config.forModelChecking();
-      Code code = new Code(
-          AccountId.of("a1"), ClientId.of("c1"), RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(Scope.OPENID), 0, 100,
-          new CodeState.Issued());
       AcrValue acr = AcrValue.of("https://op.example/acr/password");
-      for (Option<AcrValue> configured : List.of(Option.some(acr), Option.<AcrValue>none())) {
+      AuthenticationContext context = new AuthenticationContext(acr, 1);
+      for (Option<AuthenticationContext> configured : List.of(Option.some(context), Option.<AuthenticationContext>none())) {
         SessionProvider provider = new SessionProvider(new StandardExterns(), withAuthenticationContext(valid, configured));
-        boolean present = !configured.equals(Option.<AcrValue>none());
+        boolean present = !configured.equals(Option.<AuthenticationContext>none());
         Option<ValueSet<AcrValue>> announced = present ? Option.some(ValueSet.of(acr)) : Option.none();
         ProviderMetadata metadata = provider.providerMetadata();
-        check("ID Token の acr が設定と一致する: " + present, provider.idTokenClaimsOf(code, 0).acr().equals(configured));
+        for (long authTime : new long[] {0, 1, 2}) {
+          Code code = new Code(
+              AccountId.of("a1"), ClientId.of("c1"), RedirectUri.of("https://client.example/callback"), Option.none(), Option.none(), ValueSet.of(Scope.OPENID), authTime, 100,
+              new CodeState.Issued());
+          Option<AcrValue> expected = present && authTime > 1 ? Option.some(acr) : Option.none();
+          check("ID Token の acr が認証の時刻と設定に従う: " + present + " " + authTime, provider.idTokenClaimsOf(code, 2).acr().equals(expected));
+        }
         check("acr_values_supported が設定と一致する: " + present, metadata.acrValuesSupported().equals(announced));
         check("claims_supported の acr が設定と一致する: " + present, metadata.claimsSupported().contains(ClaimName.of("acr")) == present);
       }
     }
 
-    private static Config withAuthenticationContext(Config config, Option<AcrValue> authenticationContext) {
+    private static Config withAuthenticationContext(Config config, Option<AuthenticationContext> authenticationContext) {
       return new Config(
         config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(),
         authenticationContext, config.registeredClients(), config.endpoints());

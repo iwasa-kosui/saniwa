@@ -324,31 +324,40 @@ func TestAuthenticationContext(t *testing.T) {
 			t.Errorf("スキームの無い値を受け入れています: %s", input)
 		}
 	}
-	code := session.Code{
-		Account:       account("a1"),
-		Client:        client("c1"),
-		RedirectUri:   value.Must(session.ParseRedirectUri("https://client.example/callback")),
-		CodeChallenge: value.None[session.CodeChallenge](),
-		Nonce:         value.None[session.Nonce](),
-		Scopes:        value.SetOf(session.ScopeOpenid),
-		AuthTime:      value.IntOf(0),
-		ExpiresAt:     value.IntOf(100),
-		State:         session.CodeStateIssued{},
+	codeAuthenticatedAt := func(authTime int64) session.Code {
+		return session.Code{
+			Account:       account("a1"),
+			Client:        client("c1"),
+			RedirectUri:   value.Must(session.ParseRedirectUri("https://client.example/callback")),
+			CodeChallenge: value.None[session.CodeChallenge](),
+			Nonce:         value.None[session.Nonce](),
+			Scopes:        value.SetOf(session.ScopeOpenid),
+			AuthTime:      value.IntOf(authTime),
+			ExpiresAt:     value.IntOf(100),
+			State:         session.CodeStateIssued{},
+		}
 	}
 	claim := value.Must(session.ParseClaimName("acr"))
 	acr := value.Must(session.ParseAcrValue("https://op.example/acr/password"))
-	for _, configured := range []value.Option[session.AcrValue]{value.Some(acr), value.None[session.AcrValue]()} {
+	context := session.AuthenticationContext{Value: acr, SatisfiedByLoginsAfter: value.IntOf(1)}
+	for _, configured := range []value.Option[session.AuthenticationContext]{value.Some(context), value.None[session.AuthenticationContext]()} {
 		config := session.ModelConfig()
 		config.AuthenticationContext = configured
 		p, err := session.New(standard.Externs{}, config)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !value.Equal(p.IdTokenClaimsOf(code, value.IntOf(0)).Acr, configured) {
-			t.Error("ID Token の acr が設定と違います")
+		for _, authTime := range []int64{0, 1, 2} {
+			expected := value.None[session.AcrValue]()
+			if configured.IsSome() && authTime > 1 {
+				expected = value.Some(acr)
+			}
+			if !value.Equal(p.IdTokenClaimsOf(codeAuthenticatedAt(authTime), value.IntOf(2)).Acr, expected) {
+				t.Errorf("認証の時刻 %d の ID Token の acr が違います", authTime)
+			}
 		}
 		metadata := p.ProviderMetadata()
-		announced := value.MapOption(configured, func(x session.AcrValue) value.Set[session.AcrValue] { return value.SetOf(x) })
+		announced := value.MapOption(configured, func(x session.AuthenticationContext) value.Set[session.AcrValue] { return value.SetOf(x.Value) })
 		if !value.Equal(metadata.AcrValuesSupported, announced) {
 			t.Error("acr_values_supported が設定と違います")
 		}

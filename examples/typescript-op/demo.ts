@@ -56,7 +56,7 @@ export const composeOpenIdProvider = async (
   }
 
   const initial = ProviderState.initial(settings, directory, int(clock()));
-  const config = createProviderConfig(issuer, clients);
+  const config = createProviderConfig(issuer, clients, int(clock() - 1));
   const store = openStore(initial, (state) => ProviderState.at(state, clock()));
   return ok({ handler: createHandler({ config, store, signingKey, random, reportError }), sweep: createSweep(config, store) });
 };

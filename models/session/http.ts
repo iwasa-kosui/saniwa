@@ -575,7 +575,7 @@ export const providerMetadata = fn0(
       requestUriParameterSupported: requestObjectSupported,
       authorizationResponseIssParameterSupported: issInResponseSupported,
       acrValuesSupported: matchOption(authenticationContext, {
-        Some: arm("value", (value) => some(setLit(AcrValue, value))),
+        Some: arm("context", (context) => some(setLit(AcrValue, context.get("value")))),
         None: () => none(setOf(AcrValue)),
       }, {
         id: "session/discovery/acr-values",

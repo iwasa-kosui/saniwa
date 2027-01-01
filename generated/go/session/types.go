@@ -2576,7 +2576,7 @@ func (r RegistrationFindings) WriteKey(key *value.Key) {
 	key.Fields(r.Violations, r.Warnings, r.Unevaluated)
 }
 
-// session/acr-value/format: 認証の水準を表す値は、スキームを持つ絶対 URI である
+// session/acr-value/format: 認証の水準を表す値は、スキームを持つ URI である
 type AcrValue struct{ text value.Text }
 
 // ParseAcrValue は、制約に反する文字列をエラーにする。
@@ -2593,6 +2593,16 @@ func (v AcrValue) String() string {
 // WriteKey は、値の比較に使う表現を書き出す。
 func (v AcrValue) WriteKey(key *value.Key) {
 	v.text.WriteKey(key)
+}
+
+type AuthenticationContext struct {
+	Value                  AcrValue
+	SatisfiedByLoginsAfter value.Int
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (r AuthenticationContext) WriteKey(key *value.Key) {
+	key.Fields(r.Value, r.SatisfiedByLoginsAfter)
 }
 
 // session/uri-parts/path-segment: パスを区切った要素は ASCII の文字列である

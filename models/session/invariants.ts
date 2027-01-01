@@ -1330,12 +1330,32 @@ export const idTokenBound = invariant(
         .and(tokens.at(grant.get("token")).get("idToken").get("expiresAt").eq(grant.get("at").add(durationSeconds(idTokenLifetime)))))),
 );
 
+export const acrMatchesLogin = invariant(
+  "acrMatchesLogin",
+  {
+    id: "session/invariant/acr-matches-login",
+    title:
+      "交換で作るすべての ID Token の acr は、認証の時刻が設定の時刻より後なら設定の値で、そうでなければ省く。認証の水準を設定していなければ省く",
+    basis: [applies(rq.coreIdTokenAcr), byDecision(dc.acrDecision)],
+  },
+  grants.forall("grant", (grant) =>
+    matchOption(authenticationContext, {
+      Some: arm("context", (context) =>
+        ifElse(
+          tokens.at(grant.get("token")).get("idToken").get("authTime").gt(context.get("satisfiedByLoginsAfter")),
+          tokens.at(grant.get("token")).get("idToken").get("acr").eq(some(context.get("value"))),
+          tokens.at(grant.get("token")).get("idToken").get("acr").eq(none(AcrValue)),
+        )),
+      None: () => tokens.at(grant.get("token")).get("idToken").get("acr").eq(none(AcrValue)),
+    })),
+);
+
 export const acrAnnounced = invariant(
   "acrAnnounced",
   {
     id: "session/invariant/acr-announced",
     title:
-      "交換で作るすべての ID Token の acr は、設定の認証の水準と一致する。値があれば、メタデータの acr_values_supported はその値だけで、claims_supported は acr を含む。値が無ければ、acr_values_supported は省き、claims_supported は acr を含まない",
+      "交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない",
     basis: [
       applies(rq.coreIdTokenAcr),
       applies(rq.discoveryAcrValuesSupported),
@@ -1343,16 +1363,21 @@ export const acrAnnounced = invariant(
       byDecision(dc.acrDecision),
     ],
   },
-  grants.forall("grant", (grant) =>
-    tokens.at(grant.get("token")).get("idToken").get("acr").eq(authenticationContext)
-      .and(matchOption(authenticationContext, {
-        Some: arm("value", (value) =>
-          providerMetadata.call().get("acrValuesSupported").eq(some(setLit(AcrValue, value)))
-            .and(providerMetadata.call().get("claimsSupported").contains(ClaimName.lit("acr")))),
-        None: () =>
-          providerMetadata.call().get("acrValuesSupported").eq(none(setOf(AcrValue)))
-            .and(providerMetadata.call().get("claimsSupported").contains(ClaimName.lit("acr")).not()),
-      }))),
+  matchOption(authenticationContext, {
+    Some: () => bool(true),
+    None: () =>
+      providerMetadata.call().get("acrValuesSupported").eq(none(setOf(AcrValue)))
+        .and(providerMetadata.call().get("claimsSupported").contains(ClaimName.lit("acr")).not()),
+  }).and(grants.forall("grant", (grant) =>
+    matchOption(tokens.at(grant.get("token")).get("idToken").get("acr"), {
+      Some: arm("acr", (acr) =>
+        matchOption(providerMetadata.call().get("acrValuesSupported"), {
+          Some: arm("supported", (supported) =>
+            supported.contains(acr).and(providerMetadata.call().get("claimsSupported").contains(ClaimName.lit("acr")))),
+          None: () => bool(false),
+        })),
+      None: () => bool(true),
+    }))),
 );
 
 const pkceOptional = (client: ReturnType<typeof ClientId.lit>) =>
@@ -1646,6 +1671,22 @@ export const reachIdTokenNonce = reach(
   grants.exists("grant", (grant) =>
     tokens.at(grant.get("token")).get("idToken").get("nonce").neq(none(Nonce))
       .and(tokens.at(grant.get("token")).get("idToken").get("authTime").lt(tokens.at(grant.get("token")).get("idToken").get("issuedAt")))),
+);
+export const reachAcrReturned = reach(
+  "reachAcrReturned",
+  "acr を含む ID Token を発行できる",
+  grants.exists("grant", (grant) => tokens.at(grant.get("token")).get("idToken").get("acr").neq(none(AcrValue))),
+);
+export const reachAcrOmitted = reach(
+  "reachAcrOmitted",
+  "ログインが設定の時刻より古いため、acr を省いた ID Token を発行できる",
+  grants.exists("grant", (grant) =>
+    matchOption(authenticationContext, {
+      Some: arm("context", (context) =>
+        tokens.at(grant.get("token")).get("idToken").get("acr").eq(none(AcrValue))
+          .and(tokens.at(grant.get("token")).get("idToken").get("authTime").le(context.get("satisfiedByLoginsAfter")))),
+      None: () => bool(false),
+    })),
 );
 export const reachBasicExchange = exchangedWith("reachBasicExchange", "client_secret_basic で認証したクライアントがコードを交換できる", "BasicCredentials");
 export const reachPostExchange = exchangedWith("reachPostExchange", "client_secret_post で認証したクライアントがコードを交換できる", "PostCredentials");
@@ -1946,7 +1987,7 @@ export const invariants = [
   discardedRequestUnobservable, discardedTokenUnobservable, discardedCodeHasNoUsableToken, renewalKeepsAccounts, emptiedCookieStaysEmpty, loginCookieMatchesSession, operationProgresses, singleExchange,
   replayRevokesTokens, exchangeBound, maxAgeZeroAuthenticated, conflictRejected, invalidDestinationNotRedirected,
   redirectUriAllowed, webSecureScheme, portVariesOnlyForNativeLoopback, grantAuthenticated, revokedOnlyByAuthenticated, revokedOnlyByIssuedClient,
-  pkceEnforced, idTokenBound, acrAnnounced, unsupportedParametersRejected, authorizationResponseBound,
+  pkceEnforced, idTokenBound, acrMatchesLogin, acrAnnounced, unsupportedParametersRejected, authorizationResponseBound,
   tokenEndpointResponses, tokenRequestChecked, tokenClientRead, metadataConsistent, ...securityInvariants,
 ] as const;
 
@@ -1955,7 +1996,7 @@ export const reaches = [
   reachReplayRevoked, reachForeignReplayKept, reachNoRedirect, reachLoginConsent, reachSelectLogin, reachMaxAge, reachMaxAgeStale,
   reachMaxAgeZero, reachMaxAgeZeroConsent, reachMaxAgeZeroTabs, reachHint, reachHintMismatch, reachTwoRequests, reachCancelled, reachLogoutMidway, reachCodeExpired,
   reachConflictRejected, reachSelectLoginConsent, reachMaxAgeHint, reachLoginHint, reachCustomScheme, reachLoopbackPortExchange,
-  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachPlainRejected, reachNonOidcRejected,
+  reachPublicExchange, reachBasicExchange, reachPostExchange, reachExchangeWithoutPkce, reachPkceMissing, reachIdTokenNonce, reachAcrReturned, reachAcrOmitted, reachPlainRejected, reachNonOidcRejected,
   reachStateReturned, reachErrorWithState, reachSignedInIssuance, reachPendingExpired, reachIssuedExpired, reachFailedExpired,
   reachRequestCookiesOverLimit, reachUnusableRequestCookies, ...securityReaches,
 ] as const;

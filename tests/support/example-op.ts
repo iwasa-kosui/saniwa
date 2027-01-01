@@ -31,11 +31,13 @@ const clientOf = (id: string, authentication: ClientAuthentication): RegisteredC
 });
 
 const signingKey = await generateSigningKey();
-const config = createProviderConfig(ServerUri.from(issuer), [
+const startedAt = 1_800_000_000;
+const configSatisfiedByLoginsAfter = (time: number) => createProviderConfig(ServerUri.from(issuer), [
   clientOf("basic", ClientAuthentication.SecretBasic(digestOf(credentials.basic))),
   clientOf("post", ClientAuthentication.SecretPost(digestOf(credentials.post))),
   clientOf("public", ClientAuthentication.NoAuthentication),
-]);
+], int(time));
+const config = configSatisfiedByLoginsAfter(startedAt - 1);
 
 export const password = "correct horse battery";
 const issuance = createIssuance(systemRandom);
@@ -49,21 +51,22 @@ const directoryOf = (usernames: readonly string[]): AccountDirectory =>
     return registered.value;
   }, AccountDirectory.empty());
 
-export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients) => {
-  let now = 1_800_000_000;
+export const createProvider = (usernames: readonly string[] = [], pkce: PkceRequirement = PkceRequirement.AllClients, satisfiedByLoginsAfter?: number) => {
+  const providerConfig = satisfiedByLoginsAfter === undefined ? config : configSatisfiedByLoginsAfter(satisfiedByLoginsAfter);
+  let now = startedAt;
   const errors: unknown[] = [];
   const store = createMemoryStore(
     ProviderState.initial(OpSettings.of({ pkce }), directoryOf(usernames), int(now)),
     (state) => ProviderState.at(state, int(now)),
   );
-  const handler = createHandler({ config, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });
+  const handler = createHandler({ config: providerConfig, store, signingKey, random: systemRandom, reportError: (error) => errors.push(error) });
   return {
     handler,
     errors,
     store,
     state: () => store.read((state) => state),
     advance: (seconds: number) => { now += seconds; },
-    sweep: (limit?: number) => createSweep(config, store, limit)(),
+    sweep: (limit?: number) => createSweep(providerConfig, store, limit)(),
   };
 };
 

@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:9f57972ceac7ac34624521d92cd18da1c4cfa8179a9882739aa81e1cda1756d4
-- 要求 302 件、設計判断 125 件、制約 362 件、不変条件 57 件、変異 125 件
+- ハッシュ: sha256:5eb7a33778437f953afcac6e7ccaf9a8a2abb0267570841932d4cd29b62a8ae1
+- 要求 302 件、設計判断 125 件、制約 364 件、不変条件 58 件、変異 127 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -918,7 +918,7 @@
 - 節: 5.5.1.1 https://openid.net/specs/openid-connect-core-1_0.html#acrSemantics
 - 引用: the Authorization Server SHOULD return the session's current acr as the value of the acr Claim. (原文を取得して照合した)
 - 適用する制約:
-  - session/config/authentication-context すべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求の一部だけを適用する。理由: 設定に値がある場合は、要求された値にかかわらず、その値を返す。値が無い場合は、返せる認証の水準が無いため、acr を返さない。
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求の一部だけを適用する。理由: 設定に値がある場合は、要求された値にかかわらず、認証の時刻が設定の時刻より後のログインにその値を返す。値が無い場合と、認証の時刻が設定の時刻以前の場合は、返せる認証の水準が無いため、acr を返さない。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -932,7 +932,7 @@
 - 節: 3.1.2.1 https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 - 引用: The acr Claim is requested as a Voluntary Claim by this parameter. (原文を取得して照合した)
 - 適用する制約:
-  - session/config/authentication-context すべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1155,13 +1155,17 @@
 - 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
 - 引用: identifies the Authentication Context Class that the authentication performed satisfied (原文を取得して照合した)
 - 適用する制約:
-  - session/config/authentication-context すべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+  - session/id-token/acr-after-switch 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする [条件、関数 acrOf]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/acr-announced 交換で作るすべての ID Token の acr は、設定の認証の水準と一致する。値があれば、メタデータの acr_values_supported はその値だけで、claims_supported は acr を含む。値が無ければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
+  - session/invariant/acr-matches-login 交換で作るすべての ID Token の acr は、認証の時刻が設定の時刻より後なら設定の値で、そうでなければ省く。認証の水準を設定していなければ省く [acrMatchesLogin]。要求どおりに適用する
 - 検出する変異:
+  - acrForOldLogin: 認証の時刻にかかわらず、設定の値を acr にする (不変条件 acrMatchesLogin)
+  - acrForSameSecond: 認証の時刻が設定の時刻以後なら、設定の値を acr にする (不変条件 acrMatchesLogin)
   - hideAcrClaim: メタデータの claims_supported に acr を載せない (不変条件 acrAnnounced)
   - hideAcrValues: メタデータで acr_values_supported を公開しない (不変条件 acrAnnounced)
-  - omitAcr: ID Token に acr を含めない (不変条件 acrAnnounced)
+  - omitAcr: ID Token に acr を含めない (不変条件 acrMatchesLogin)
 
 #### oidc-core/id-token/acr-registered-meaning: 登録名を、登録と違う意味で使わない
 
@@ -1186,7 +1190,7 @@
 - 節: 2 https://openid.net/specs/openid-connect-core-1_0.html#IDToken
 - 引用: registered name SHOULD be used as the acr value (原文を取得して照合した)
 - 適用する制約:
-  - session/acr-value/format 認証の水準を表す値は、スキームを持つ絶対 URI である [型の制約、型 AcrValue]。要求より厳しくする。理由: 登録名を受け付けず、絶対 URI だけを受け付ける。
+  - session/acr-value/format 認証の水準を表す値は、スキームを持つ URI である [型の制約、型 AcrValue]。要求より厳しくする。理由: 登録名を受け付けず、スキームを持つ URI だけを受け付ける。
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -1807,7 +1811,7 @@
 - 引用: OPs MUST support requests for specific Authentication Context Class Reference values via the acr_values parameter (原文を取得して照合した)
 - 未対応: 不変条件が無い。理由: モデルの認可リクエストは acr_values を持たない。OP は acr_values を読まないため、指定されてもエラーにならない。指定してもログインが成功することは、参考実装の HTTP のテストで確認する。
 - 適用する制約:
-  - session/config/authentication-context すべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
 - 確認する不変条件:
   - なし
 - 検出する変異:
@@ -2323,14 +2327,13 @@
 - 節: 3 https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
 - 引用: JSON array containing a list of the Authentication Context Class References that this OP supports. (原文を取得して照合した)
 - 適用する制約:
-  - session/config/authentication-context すべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める [定数、定数 authenticationContext]。要求どおりに適用する
   - session/discovery/acr-values 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する [match 全体、関数 providerMetadata]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/acr-announced 交換で作るすべての ID Token の acr は、設定の認証の水準と一致する。値があれば、メタデータの acr_values_supported はその値だけで、claims_supported は acr を含む。値が無ければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
 - 検出する変異:
   - hideAcrClaim: メタデータの claims_supported に acr を載せない (不変条件 acrAnnounced)
   - hideAcrValues: メタデータで acr_values_supported を公開しない (不変条件 acrAnnounced)
-  - omitAcr: ID Token に acr を含めない (不変条件 acrAnnounced)
 
 #### oidc-discovery/metadata/authorization-endpoint-https: 認可エンドポイントを https とする
 
@@ -2357,11 +2360,10 @@
 - 適用する制約:
   - session/user-info/subject-claim scope によらず返すクレームを sub とし、ほかのクレームと合わせてメタデータで公開する [定数、定数 subjectClaims]。要求どおりに適用する
 - 確認する不変条件:
-  - session/invariant/acr-announced 交換で作るすべての ID Token の acr は、設定の認証の水準と一致する。値があれば、メタデータの acr_values_supported はその値だけで、claims_supported は acr を含む。値が無ければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない [acrAnnounced]。要求どおりに適用する
 - 検出する変異:
   - hideAcrClaim: メタデータの claims_supported に acr を載せない (不変条件 acrAnnounced)
   - hideAcrValues: メタデータで acr_values_supported を公開しない (不変条件 acrAnnounced)
-  - omitAcr: ID Token に acr を含めない (不変条件 acrAnnounced)
 
 #### oidc-discovery/metadata/issuer-identical: メタデータの issuer を、ID Token の iss と同じ値にする
 
@@ -5376,22 +5378,25 @@
 
 ### saniwa/id-token/acr: 認証の水準は、設定で1つまで渡す
 
-- 理由: acr の値は、この OP のすべてのログインが満たす認証の水準を表す。複数の認証の方法がある場合は、すべてのログインが満たす水準だけを設定できる。方法ごとに違う acr を返すには、ログインの記録に方法を加える変更が必要である。新規登録も認証とみなし、同じ水準に含める。別のタブで再ログインしても、どのログインも同じ水準なので acr は変わらない。この場面の記述は、RFC 9700、RFC 6749 の10章、RFC 6819、Core の16章と17章、Discovery の7章、RFC 9470 の9節、RFC 8176 の4節と5節、RFC 6711 の7節に見つからなかった。値が無ければ、ID Token の acr、acr_values_supported、claims_supported の acr をすべて省く。値は絶対 URI だけとし、登録名と "0" は受け付けない。
+- 理由: acr の値は、この OP で設定の時刻より後のすべてのログインが満たす認証の水準を表す。複数の認証の方法がある場合は、すべてのログインが満たす水準だけを設定できる。方法ごとに違う acr を返すには、ログインの記録に方法を加える変更が必要である。新規登録も認証とみなし、同じ水準に含める。別のタブで再ログインしても、設定の時刻より後のログインはどれも同じ水準なので acr の値は変わらない。この場面の記述は、RFC 9700、RFC 6749 の10章、RFC 6819、Core の16章と17章、Discovery の7章、RFC 9470 の9節、RFC 8176 の4節と5節、RFC 6711 の7節に見つからなかった。設定は値と時刻の組とし、片方だけは渡せない。時刻は「この時刻より後のログインは、すべてこの水準を満たす」ことを表す。ID Token の acr は、認証の時刻がこの時刻より後の場合だけ返す。水準を上げるときは時刻も変えるため、古いログインに新しい水準を返さない。切り替えと同じ秒のログインは、どちらの水準か区別できないため acr を省く。複数のサーバーの時計がずれている場合や、古い設定のサーバーが残っている場合は、古い水準のログインの時刻が設定の時刻より後になり得る。規則では検出できないため、組み込む側が、全サーバーの切り替えが終わった時刻に時計のずれの最大を加えた値を渡す。値が無ければ、ID Token の acr、acr_values_supported、claims_supported の acr をすべて省く。値はスキームを持つ URI だけとし、登録名と "0" は受け付けない。フラグメントを含む URI は拒否しない。RFC 3986 の absolute-URI より広いが、値は組み込む側だけが決めるため受け入れる。
 - 関係する要求: oidc-core/id-token/acr、oidc-core/id-token/acr-registered-name、oidc-discovery/metadata/acr-values-supported
 - 根拠にする制約:
-  - session/acr-value/format 認証の水準を表す値は、スキームを持つ絶対 URI である
-  - session/config/authentication-context すべてのログインが満たす認証の水準を、配備ごとに1つまで決める
+  - session/acr-value/format 認証の水準を表す値は、スキームを持つ URI である
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
   - session/discovery/acr-claim 認証の水準を設定した場合だけ、claims_supported に acr を加える
   - session/discovery/acr-values 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
+  - session/id-token/acr-after-switch 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+  - session/id-token/acr-unconfigured 認証の水準を設定していなければ、acr を返さない
 - 根拠にする不変条件:
-  - session/invariant/acr-announced 交換で作るすべての ID Token の acr は、設定の認証の水準と一致する。値があれば、メタデータの acr_values_supported はその値だけで、claims_supported は acr を含む。値が無ければ、acr_values_supported は省き、claims_supported は acr を含まない
+  - session/invariant/acr-announced 交換で作る ID Token の acr は、メタデータの acr_values_supported に含まれ、その場合の claims_supported は acr を含む。認証の水準を設定していなければ、acr_values_supported は省き、claims_supported は acr を含まない
+  - session/invariant/acr-matches-login 交換で作るすべての ID Token の acr は、認証の時刻が設定の時刻より後なら設定の値で、そうでなければ省く。認証の水準を設定していなければ省く
 
 ### saniwa/id-token/acr-values: acr_values で要求された値を満たせなくても、認可を続ける
 
 - 理由: Core の 3.1.2.1 は、acr_values を任意の要求とする。Core の 15.1 は、指定されてもエラーにしないことを最低限の対応とする。返す値は設定の値であり、要求された値をそのまま返すことはない。RFC 9470 には対応しない。RFC 9470 の7節は、acr_values_supported の公開を acr_values に従う合図とする。このため、公開が対応の表明と読まれ、クライアントが同じ要求を繰り返す可能性がある。この可能性は受け入れ、文書に書く。
 - 関係する要求: oidc-core/auth-request/acr-values-voluntary、oidc-core/server-mti/acr-values、rfc9470/acr-values/necessary、rfc9470/metadata/honor-signal
 - 根拠にする制約:
-  - session/config/authentication-context すべてのログインが満たす認証の水準を、配備ごとに1つまで決める
+  - session/config/authentication-context 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
 - 根拠にする不変条件:
   - なし
 

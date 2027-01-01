@@ -1,6 +1,6 @@
 import { idType, int, some, ValueMap } from "../../generated/typescript/runtime.ts";
-import type { Brand } from "../../generated/typescript/runtime.ts";
-import { AcrValue, create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
+import type { Brand, Int } from "../../generated/typescript/runtime.ts";
+import { AcrValue, AuthenticationContext, create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
 import { BrowserOrigins } from "./browser-origins.ts";
@@ -28,7 +28,7 @@ export type ProviderConfig = {
   readonly browserOrigins: BrowserOrigins;
 };
 
-export const createProviderConfig = (issuer: ServerUri, clients: readonly RegisteredClient[]): ProviderConfig => {
+export const createProviderConfig = (issuer: ServerUri, clients: readonly RegisteredClient[], satisfiedByLoginsAfter: Int): ProviderConfig => {
   const baseUrl = issuer.replace(/\/$/u, "");
   const endpoints = Endpoints.of({
     authorization: ServerUri.from(`${baseUrl}/authorize`),
@@ -44,7 +44,7 @@ export const createProviderConfig = (issuer: ServerUri, clients: readonly Regist
     requestCookieLimit: int(10),
     issuer,
     idTokenLifetime: Duration.from(3600),
-    authenticationContext: some(AcrValue.from(`${baseUrl}/acr/password`)),
+    authenticationContext: some(AuthenticationContext.of({ value: AcrValue.from(`${baseUrl}/acr/password`), satisfiedByLoginsAfter })),
     registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
     endpoints,
   });

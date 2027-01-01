@@ -49,8 +49,8 @@ type Config struct {
 	Issuer ServerUri
 	// session/id-token/lifetime: ID Token の有効期間を1時間とする
 	IdTokenLifetime Duration
-	// session/config/authentication-context: すべてのログインが満たす認証の水準を、配備ごとに1つまで決める
-	AuthenticationContext value.Option[AcrValue]
+	// session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
+	AuthenticationContext value.Option[AuthenticationContext]
 	// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
 	RegisteredClients value.Map[ClientId, ClientRegistration]
 	// session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
@@ -60,13 +60,18 @@ type Config struct {
 // ModelConfig は、モデル検査で使う設定を返す。本番では使わない。
 func ModelConfig() Config {
 	return Config{
-		CodeLifetime:          value.Must(ParseDuration(2)),
-		AccessTokenLifetime:   value.Must(ParseDuration(1)),
-		RequestLifetime:       value.Must(ParseDuration(4)),
-		RequestCookieLimit:    value.IntOf(2),
-		Issuer:                value.Must(ParseServerUri("https://op.example")),
-		IdTokenLifetime:       value.Must(ParseDuration(3600)),
-		AuthenticationContext: value.Some(value.Must(ParseAcrValue("https://op.example/acr/password"))),
+		CodeLifetime:        value.Must(ParseDuration(2)),
+		AccessTokenLifetime: value.Must(ParseDuration(1)),
+		RequestLifetime:     value.Must(ParseDuration(4)),
+		RequestCookieLimit:  value.IntOf(2),
+		Issuer:              value.Must(ParseServerUri("https://op.example")),
+		IdTokenLifetime:     value.Must(ParseDuration(3600)),
+		AuthenticationContext: value.Some(
+			AuthenticationContext{
+				Value:                  value.Must(ParseAcrValue("https://op.example/acr/password")),
+				SatisfiedByLoginsAfter: value.IntOf(1),
+			},
+		),
 		RegisteredClients: value.MapOf(
 			value.EntryOf(
 				value.Must(ParseClientId("c1")),
@@ -569,6 +574,19 @@ func (p *Provider) NonceClaimOf(code Code) value.Option[Nonce] {
 	return value.None[Nonce]()
 }
 
+// AcrOf: 認証の時刻から、ID Token の acr を決める。設定の時刻より後の認証にだけ、設定の値を返す
+func (p *Provider) AcrOf(authTime value.Int) value.Option[AcrValue] {
+	if context2, ok := p.config.AuthenticationContext.Get(); ok {
+		// session/id-token/acr-after-switch: 認証の時刻が設定の時刻より後の場合だけ、設定の値を acr にする
+		if authTime.Greater(context2.SatisfiedByLoginsAfter) {
+			return value.Some(context2.Value)
+		}
+		return value.None[AcrValue]()
+	}
+	// session/id-token/acr-unconfigured: 認証の水準を設定していなければ、acr を返さない
+	return value.None[AcrValue]()
+}
+
 // IdTokenClaimsOf: 交換するコードと現在時刻から、ID Token の内容を作る
 func (p *Provider) IdTokenClaimsOf(code Code, now value.Int) IdTokenClaims {
 	return IdTokenClaims{
@@ -579,7 +597,7 @@ func (p *Provider) IdTokenClaimsOf(code Code, now value.Int) IdTokenClaims {
 		IssuedAt:  now,
 		AuthTime:  code.AuthTime,
 		Nonce:     p.NonceClaimOf(code),
-		Acr:       p.config.AuthenticationContext,
+		Acr:       p.AcrOf(code.AuthTime),
 	}
 }
 
@@ -2000,8 +2018,8 @@ func (p *Provider) ProviderMetadata() ProviderMetadata {
 		AuthorizationResponseIssParameterSupported: issInResponseSupported,
 		AcrValuesSupported: func() value.Option[value.Set[AcrValue]] {
 			// session/discovery/acr-values: 認証の水準を設定した場合だけ、その値を acr_values_supported で公開する
-			if value2, ok := p.config.AuthenticationContext.Get(); ok {
-				return value.Some(value.SetOf(value2))
+			if context2, ok := p.config.AuthenticationContext.Get(); ok {
+				return value.Some(value.SetOf(context2.Value))
 			}
 			return value.None[value.Set[AcrValue]]()
 		}(),

@@ -202,9 +202,13 @@ export const ServerUri = defineUri("ServerUri", {
 export const AcrValue = defineUri("AcrValue", {
   constraint: {
     id: "session/acr-value/format",
-    title: "認証の水準を表す値は、スキームを持つ絶対 URI である",
-    basis: [stricter(coreIdTokenAcrRegisteredName, "登録名を受け付けず、絶対 URI だけを受け付ける。"), byDecision(acrDecision)],
+    title: "認証の水準を表す値は、スキームを持つ URI である",
+    basis: [stricter(coreIdTokenAcrRegisteredName, "登録名を受け付けず、スキームを持つ URI だけを受け付ける。"), byDecision(acrDecision)],
   },
+});
+export const AuthenticationContext = defineRecord("AuthenticationContext", {
+  value: AcrValue,
+  satisfiedByLoginsAfter: intT,
 });
 export const AsciiBytes = defineBytes("AsciiBytes", {});
 export const Digest = defineBytes("Digest", {
@@ -671,5 +675,6 @@ export const allTypes = [
   AuthorizationCode, AccessToken, BrowserSecret, RequestSecret, SecretDigest, ClaimName, PageReason, ConsentScreen, LoginTarget, Screen, InteractionPage, AuthorizationResponse, RequestCookie, RequestCookieRetention, StartResponse, SignInResponse, AuthorizationResponseInput, BearerError, PresentedToken, BearerParams, UserInfo, BearerErrorResponse, ClientLogin,
   ...registrationKit.types,
   AcrValue,
+  AuthenticationContext,
   PathSegment, DocumentCredential, DocumentAuthMethod, DocumentGrantType, DocumentResponseType, ClientDocument, DocumentResponse, DocumentFailure,
 ] as const;

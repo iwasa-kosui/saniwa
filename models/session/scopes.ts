@@ -14,6 +14,7 @@ import {
   hintHonored,
   idTokenBound,
   acrAnnounced,
+  acrMatchesLogin,
   invalidDestinationNotRedirected,
   loginPromptHonored,
   maxAgeHonored,
@@ -34,6 +35,8 @@ import {
   reachHint,
   reachHintMismatch,
   reachIdTokenNonce,
+  reachAcrOmitted,
+  reachAcrReturned,
   reachLogin,
   reachLoginConsent,
   reachLogoutMidway,
@@ -783,7 +786,7 @@ export const pkceSettings = defineScope({
 export const idToken = defineScope({
   name: "idToken",
   summary:
-    "コードの交換で作る ID Token の内容と、認証の水準の公開。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない。acr は設定の値と一致し、メタデータの公開と食い違わない",
+    "コードの交換で作る ID Token の内容。発行者、利用者、クライアント、認証の時刻、nonce、発行時刻、有効期限が、認証リクエストと交換に対応する。2つのリクエストの nonce と利用者を取り違えない",
   values: valuesOf({
     ...base,
     accounts: ["a1", "a2"],
@@ -799,11 +802,32 @@ export const idToken = defineScope({
     scenarios: [2],
   }),
   actions: [tick, startRequestAction, exchangeAction],
-  invariants: [idTokenBound, acrAnnounced, singleExchange],
+  invariants: [idTokenBound, singleExchange],
   reaches: [reachIdTokenNonce],
-  mutants: ["dropNonce", "authTimeFromExchange", "omitAcr", "hideAcrValues", "hideAcrClaim"],
+  mutants: ["dropNonce", "authTimeFromExchange"],
   excluded: [
-    "署名と JWT の符号化は扱わない。リクエスト内の認証は選ばず、初期状態の認証だけを使う。認証の時刻をコードに記録することは maxAge などの検査範囲で確認する。code_verifier は1個、時刻は 0 から 2 までを選ぶ。モデルは、認証の水準に値がある設定だけを扱う。値が無い設定は、評価器と各言語の単体テストで確認する",
+    "署名と JWT の符号化は扱わない。リクエスト内の認証は選ばず、初期状態の認証だけを使う。認証の時刻をコードに記録することは maxAge などの検査範囲で確認する。code_verifier は1個、時刻は 0 から 2 までを選ぶ",
+  ],
+});
+
+export const authenticationContext = defineScope({
+  name: "authenticationContext",
+  summary:
+    "認証の時刻と ID Token の acr。認証の時刻が設定の時刻より前、同じ、後の場合を扱い、設定の時刻より後の認証にだけ設定の値を返す。返した値はメタデータの公開と食い違わない",
+  values: valuesOf({
+    ...base,
+    browsers: ["b1", "b2"],
+    maxTime: 2,
+    prompts: ["", "login"],
+    credentials: [["basic", "secret_1"]],
+    scenarios: [1],
+  }),
+  actions: [tick, startRequestAction, loginAction, completeAction, exchangeAction],
+  invariants: [acrMatchesLogin, acrAnnounced],
+  reaches: [reachAcrReturned, reachAcrOmitted],
+  mutants: ["omitAcr", "acrForOldLogin", "acrForSameSecond", "hideAcrValues", "hideAcrClaim"],
+  excluded: [
+    "認証の水準を設定していない場合は、単体テストで確認する。複数のアカウントとリクエストは扱わない。利用者は a1、クライアントは c1 とする。a1 は時刻 0 でログイン済みで、同意済みである。時刻は 0 から 2 まで、設定の時刻は 1 とする。同意、アカウントの選択、新規登録、取り消し、ログアウトは扱わない",
   ],
 });
 
@@ -1163,7 +1187,7 @@ export const plantedRequestBesideOwn = defineScope({
 export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
-  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
+  redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, authenticationContext, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
   accessTokenUse, scopeConsent, stolenCode, codeInjection, tabsSharingCookie, tabsWithoutCookie, tabsControl,
   plantedCookie, cookieWithoutPlanting, plantedRequest, plantedRequestBesideOwn,
 ] as const;

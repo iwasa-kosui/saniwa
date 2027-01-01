@@ -122,6 +122,18 @@ describe("認証の水準", () => {
     expect(metadata.get("claims_supported")).toContain("acr");
   });
 
+  it("設定の時刻より前にログインした利用者の ID Token は acr を含まず、ほかのクレームと署名の検証は acr がある場合と同じである", async () => {
+    const provider = createProvider(["alice"], PkceRequirement.AllClients, 1_800_000_010);
+    const authorization = createAuthorization();
+    const tokens = await tokensOf(provider, codeOf(await authorizeWithLogin(createBrowser(provider), authorization, "alice")), authorization.verifier);
+    const claims = await verifiedClaims(provider, textIn(tokens, "id_token"));
+    expect(Object.fromEntries(claims)).toEqual({
+      iss: issuer, sub: expect.any(String), aud: "public", iat: 1_800_000_000, exp: 1_800_003_600, auth_time: 1_800_000_000, nonce: authorization.nonce,
+    });
+    const metadata = await jsonOf(await provider.handler(new Request(`${issuer}/.well-known/openid-configuration`)));
+    expect(metadata.get("acr_values_supported")).toEqual([configured]);
+  });
+
   it("acr_values に別の値を指定してもログインが成功し、prompt=none でも設定の値を返す", async () => {
     const provider = createProvider(["alice"]);
     const browser = createBrowser(provider);

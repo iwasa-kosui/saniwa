@@ -267,7 +267,14 @@ export const mutants: readonly Mutation[] = [
         return issued === undefined ? e : { ...e, fields: e.fields.map((f) => (f.name === "authTime" ? { ...f, value: issued.value } : f)) };
       }),
   },
-  changeField("omitAcr", "acrAnnounced", "ID Token に acr を含めない", "idTokenClaimsOf", "acr", none(AcrValue).expr),
+  changeField("omitAcr", "acrMatchesLogin", "ID Token に acr を含めない", "idTokenClaimsOf", "acr", none(AcrValue).expr),
+  dropConstraint("acrForOldLogin", "acrMatchesLogin", "認証の時刻にかかわらず、設定の値を acr にする", "acrOf", "session/id-token/acr-after-switch"),
+  {
+    name: "acrForSameSecond",
+    target: "acrMatchesLogin",
+    summary: "認証の時刻が設定の時刻以後なら、設定の値を acr にする",
+    apply: (m) => rewriteFnBody(m, "acrOf", (e) => (e.kind === "binary" && e.op === "gt" ? { ...e, op: "ge" } : e)),
+  },
   changeField("hideAcrValues", "acrAnnounced", "メタデータで acr_values_supported を公開しない", "providerMetadata", "acrValuesSupported", none(setOf(AcrValue)).expr),
   {
     name: "hideAcrClaim",
