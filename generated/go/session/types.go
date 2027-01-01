@@ -2754,7 +2754,9 @@ func (v ClaimValueTimestamp) WriteKey(key *value.Key) {
 }
 
 // ClaimValueAddress は、ClaimValue の構成子である。
-type ClaimValueAddress struct{ Value value.Map[AddressMember, AddressText] }
+type ClaimValueAddress struct {
+	Value value.Map[AddressMember, AddressText]
+}
 
 func (ClaimValueAddress) isClaimValue() {}
 
