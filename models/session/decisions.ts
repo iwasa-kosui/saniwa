@@ -104,6 +104,7 @@ import {
   rfc7591UnknownIgnored,
   rfc6265SessionFixation,
 } from "./requirements.ts";
+import { corsOutsideGeneratedCode } from "./cors-decisions.ts";
 
 export const operationOrder = defineDecision({
   id: "saniwa/operation/order",
@@ -1149,4 +1150,5 @@ export const decisions = [
   nextStepAfterRefusal,
   fixedScreenForOtherBrowser,
   displayedAccountConsent,
+  corsOutsideGeneratedCode,
 ] as const;
