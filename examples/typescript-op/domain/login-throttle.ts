@@ -30,6 +30,7 @@ export type ThrottlePolicy = {
   readonly source: ThrottleRule;
   readonly username: ThrottleRule;
   readonly registration: ThrottleRule;
+  readonly authorization: ThrottleRule;
 };
 type ThrottleUnit = keyof ThrottlePolicy;
 export const ThrottlePolicy = {
@@ -38,8 +39,12 @@ export const ThrottlePolicy = {
     const source = ThrottleRule.parse(input.source);
     const username = ThrottleRule.parse(input.username);
     const registration = ThrottleRule.parse(input.registration);
-    return usernameAndSource.kind === "Ok" && source.kind === "Ok" && username.kind === "Ok" && registration.kind === "Ok"
-      ? ok({ usernameAndSource: usernameAndSource.value, source: source.value, username: username.value, registration: registration.value })
+    const authorization = ThrottleRule.parse(input.authorization);
+    return usernameAndSource.kind === "Ok" && source.kind === "Ok" && username.kind === "Ok" && registration.kind === "Ok" && authorization.kind === "Ok"
+      ? ok({
+        usernameAndSource: usernameAndSource.value, source: source.value, username: username.value, registration: registration.value,
+        authorization: authorization.value,
+      })
       : err("InvalidLoginThrottle");
   },
 };
@@ -104,6 +109,7 @@ export const ThrottleKey = {
   source: (source: RequestSource): ThrottleKey => keyFor("source", source),
   username: (username: Username): ThrottleKey => keyFor("username", username),
   registration: (source: RequestSource): ThrottleKey => keyFor("registration", source),
+  authorization: (source: RequestSource): ThrottleKey => keyFor("authorization", source),
 };
 
 const entry: unique symbol = Symbol("ThrottleEntry");
@@ -133,6 +139,13 @@ export const LoginReservation = {
   keys: ({ pair, source, username }: LoginReservation): readonly ThrottleKey[] => [pair, source, username],
 };
 
+const authorizationReservation: unique symbol = Symbol("AuthorizationReservation");
+export type AuthorizationReservation = { readonly [authorizationReservation]: true; readonly id: AttemptId; readonly source: ThrottleKey };
+export const AuthorizationReservation = {
+  of: (id: AttemptId, source: RequestSource): AuthorizationReservation =>
+    ({ [authorizationReservation]: true, id, source: ThrottleKey.authorization(source) }),
+};
+
 export type AttemptRefused = { readonly entries: ThrottleEntries; readonly refusal: ThrottleRefusal };
 
 const recentAt = ({ key, history }: ThrottleEntry, policy: ThrottlePolicy, now: Int): ThrottleEntry =>
@@ -156,15 +169,20 @@ const settle = (
     return ThrottleEntry.of(key, settlementFor(key.unit)(history, id));
   });
 
+const admitAndCount = (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): Result<ThrottleEntries, AttemptRefused> => {
+  const admitted = admit(entries, policy, id, now);
+  return admitted.kind === "Ok" ? ok(settle(admitted.value, policy, id, now, () => AttemptHistory.failed)) : admitted;
+};
+
 export const LoginThrottle = {
   reserveLogin: admit,
   fail: (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): ThrottleEntries =>
     settle(entries, policy, id, now, () => AttemptHistory.failed),
   succeed: (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): ThrottleEntries =>
     settle(entries, policy, id, now, (unit) => (unit === "usernameAndSource" ? AttemptHistory.cleared : AttemptHistory.withdrawn)),
-  reserveRegistration: (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): Result<ThrottleEntries, AttemptRefused> => {
-    const admitted = admit(entries, policy, id, now);
-    return admitted.kind === "Ok" ? ok(settle(admitted.value, policy, id, now, () => AttemptHistory.failed)) : admitted;
-  },
+  reserveRegistration: admitAndCount,
+  reserveAuthorization: admitAndCount,
+  withdrawAuthorization: (entries: ThrottleEntries, policy: ThrottlePolicy, id: AttemptId, now: Int): ThrottleEntries =>
+    settle(entries, policy, id, now, () => AttemptHistory.withdrawn),
   discardLapsed: recentAt,
 };
