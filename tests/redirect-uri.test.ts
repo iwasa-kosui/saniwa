@@ -19,6 +19,7 @@ const registration = (declared: Declared, uris: readonly string[]): Value =>
     applicationType: declared === undefined ? tag("None") : tag("Some", tag(declared)),
     redirectUris: set(...uris),
     authentication: tag("NoAuthentication"),
+    scopes: set(tag("Openid")),
   });
 
 const findingsOf = (declared: Declared, uris: readonly string[]) => {

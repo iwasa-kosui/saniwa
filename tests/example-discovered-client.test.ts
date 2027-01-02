@@ -197,6 +197,7 @@ const enabledRules = () =>
     idTokenLifetime: Duration.from(3600),
     authenticationContext: none(),
     registeredClients: ValueMap.of(),
+    documentClientScopes: ValueSet.of(Scope.Openid),
     endpoints: Endpoints.of({
       authorization: ServerUri.from("https://op.test/authorize"),
       token: ServerUri.from("https://op.test/token"),

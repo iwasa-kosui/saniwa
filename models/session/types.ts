@@ -284,6 +284,7 @@ export const NoRedirectReason = defineEnum(
   { failureReason: true },
 );
 export const PromptError = defineEnum("PromptError", ["UnknownValue"]);
+export const RegisteredScopeError = defineEnum("RegisteredScopeError", ["UnknownValue"]);
 export const refusalReasons = [
   "WrongBrowser",
   "NotPending",
@@ -391,6 +392,7 @@ export const ClientRegistration = defineRecord("ClientRegistration", {
   applicationType: optionOf(ApplicationType),
   redirectUris: setOf(RedirectUri),
   authentication: ClientAuthentication,
+  scopes: setOf(Scope),
 });
 
 export const registrationKit = defineRuleKit(
@@ -406,6 +408,7 @@ export const registrationKit = defineRuleKit(
     "NativeHttpLoopbackOnly",
     "NativeSchemeHasPeriod",
     "NativeLocalhostWarned",
+    "ScopesIncludeOpenid",
   ] as const,
   "RegistrationFindings",
 );
@@ -763,7 +766,7 @@ export const ProviderMetadata = defineRecord("ProviderMetadata", {
 export const allTypes = [
   AccountId, BrowserId, ClientId, RequestId, CodeId, TokenId, RequestBindingId,
   RedirectUri, CodeVerifier, CodeChallenge, PromptParam, PromptToken, AsciiBytes, Digest, Duration,
-  Prompt, Scope, Operation, RedirectError, NoRedirectReason, PromptError, Refusal,
+  Prompt, Scope, Operation, RedirectError, NoRedirectReason, PromptError, RegisteredScopeError, Refusal,
   Failure, ExchangeError, CodeState, TokenState,
   Authentication, PendingState, RequestState, RegistrationSource, Consent, AuthRequest, StartParams, Code, Token, Context, Advance, Started, Granted,
   ExchangeInput, Decision, Authorization, Event, Cancellation, FailedOperation, Issuance, Grant, Replay, RenewedCookie,

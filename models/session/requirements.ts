@@ -4,11 +4,13 @@ import { clientDocumentRequirements } from "./client-document-requirements.ts";
 import { tokenRequirements } from "./token-requirements.ts";
 import { claimRequirements } from "./claim-requirements.ts";
 import { corsRequirements } from "./cors-requirements.ts";
+import { clientScopeRequirements } from "./client-scope-requirements.ts";
 
 export * from "./client-document-requirements.ts";
 export * from "./token-requirements.ts";
 export * from "./claim-requirements.ts";
 export * from "./cors-requirements.ts";
+export * from "./client-scope-requirements.ts";
 
 export const coreRequestValidation = defineRequirement({
   id: "oidc-core/auth-request/validate",
@@ -2652,4 +2654,5 @@ export const requirements = [
   ...clientDocumentRequirements,
   ...corsRequirements,
   ...claimRequirements,
+  ...clientScopeRequirements,
 ] as const;

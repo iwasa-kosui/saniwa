@@ -1096,6 +1096,8 @@ export const authorize = fn4(
     }),
 );
 
+const exampleScopes = setLit(Scope);
+type ScopesX = typeof exampleScopes;
 const registeredBeforeAuthentication =
   "文書で登録するクライアントの開始の失敗だけを扱う。登録済みのクライアントでは、prompt=none の失敗を含む開始の失敗を、利用者の認証の前にリダイレクトする。ログインの前の取り消しでは、登録済みのクライアントと文書で登録するクライアントのどちらでも、認証の前にリダイレクトする。";
 
@@ -1153,13 +1155,13 @@ export const startRequest = fn6(
   param("settings", OpSettings),
   Started,
   (params, ctx, now, codeId, binding, settings) => {
-    const requestOf = (prompts: PromptsX, state: RequestStateX) =>
+    const requestOf = (scopes: ScopesX, prompts: PromptsX, state: RequestStateX) =>
       AuthRequest.make({
         binding,
         client: params.get("client"),
         source: registrationSourceOf.call(params.get("client")),
         redirectUri: params.get("redirectUri"),
-        scopes: requestedScopes.call(params.get("scope")),
+        scopes,
         prompts,
         maxAge: params.get("maxAge"),
         idTokenHint: params.get("idTokenHint"),
@@ -1169,8 +1171,8 @@ export const startRequest = fn6(
         expiresAt: requestExpiryAt.call(now),
         state,
       });
-    const failed = (prompts: PromptsX, failure: FailureX) =>
-      Started.make({ request: requestOf(prompts, RequestState.of("Failed", startFailureOf.call(params.get("client"), failure))), code: none(Code) });
+    const failed = (scopes: ScopesX, prompts: PromptsX, failure: FailureX) =>
+      Started.make({ request: requestOf(scopes, prompts, RequestState.of("Failed", startFailureOf.call(params.get("client"), failure))), code: none(Code) });
     const destinationRejected = because(
       {
         id: "session/start/destination-rejected",
@@ -1180,7 +1182,7 @@ export const startRequest = fn6(
           partial(rq.coreRequestValidation, "client_id と redirect_uri だけを検証する。他のパラメーターの検証は未対応。"),
         ],
       },
-      arm("reason", (reason: ReasonX) => failed(setLit(Prompt), Failure.of("NotRedirected", reason))),
+      arm("reason", (reason: ReasonX) => failed(setLit(Scope), setLit(Prompt), Failure.of("NotRedirected", reason))),
     );
     return matchResult(registrationOf.call(params.get("client"), params.get("document")), {
       Err: destinationRejected,
@@ -1188,7 +1190,22 @@ export const startRequest = fn6(
       matchOption(checkDestination.call(registration, params.get("redirectUri")), {
       Some: destinationRejected,
       None: () =>
-        matchOption(parameterError.call(params), {
+        letIn("granted", requestedScopes.call(params.get("scope")).filter("requested", (requested) =>
+          constraint(
+            {
+              id: "session/start/registered-scope",
+              title: "認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く",
+              basis: [
+                applies(rq.rfcScopeMayIgnore),
+                applies(rq.rfcScopeByClient),
+                applies(rq.rfc9700MinimumPrivilege),
+                byDecision(dec.scopeLimitedByRegistration),
+                byDecision(dec.registrationChangeNotRetroactive),
+              ],
+            },
+            registration.get("scopes").contains(requested),
+          )), (granted) =>
+        matchOption(parameterError.call(params, granted), {
         Some: because(
           {
             id: "session/start/parameter-rejected",
@@ -1198,7 +1215,7 @@ export const startRequest = fn6(
               byDecision(dec.parameterOrder),
             ],
           },
-          arm("error", (error) => failed(setLit(Prompt), Failure.of("Redirected", error))),
+          arm("error", (error) => failed(granted, setLit(Prompt), Failure.of("Redirected", error))),
         ),
         None: () =>
         matchResult(parsePrompt.call(params.get("prompt")), {
@@ -1213,12 +1230,12 @@ export const startRequest = fn6(
                 byDecision(dec.rejectUnknownPrompt),
               ],
             },
-            () => failed(setLit(Prompt), Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+            () => failed(granted, setLit(Prompt), Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
           ),
           Ok: arm("prompts", (prompts) =>
             ifElse(
               hasPromptConflict.call(prompts),
-              failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+              failed(granted, prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
               ifElse(
                 constraint(
                   {
@@ -1233,8 +1250,8 @@ export const startRequest = fn6(
                   params.get("codeChallenge").eq(none(CodeChallenge))
                     .and(pkceRequired.call(settings, registration.get("authentication"))),
                 ),
-                failed(prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
-                letIn("base", requestOf(prompts, RequestState.of("Pending", initialPending)), (base) =>
+                failed(granted, prompts, Failure.of("Redirected", RedirectError.of("InvalidRequest"))),
+                letIn("base", requestOf(granted, prompts, RequestState.of("Pending", initialPending)), (base) =>
                   matchSum(
                     authorize.call(base, initialPending, ctx, now),
                     {
@@ -1254,7 +1271,7 @@ export const startRequest = fn6(
               ),
             )),
         }),
-        }),
+        })),
       })),
     });
   },

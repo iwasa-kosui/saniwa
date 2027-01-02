@@ -2,7 +2,7 @@ import { err, int, none, ok, some, ValueSet } from "../../generated/typescript/r
 import type { Result } from "../../generated/typescript/runtime.ts";
 import {
   AccountEmail, AccountId, AccountPhone, AddressText, Birthdate, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, DisplayText, EmailAddress, LanguageTag,
-  OpSettings, PhoneNumber, PkceRequirement, PostalAddress, RedirectUri, TimeZoneName, WebUri,
+  OpSettings, PhoneNumber, PkceRequirement, PostalAddress, RedirectUri, Scope, TimeZoneName, WebUri,
 } from "../../generated/typescript/session.ts";
 import type { ServerUri } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
@@ -128,6 +128,7 @@ export const createDemoClient = ({ issuer, clientOrigin, secret, openStore, cloc
     applicationType: none(),
     redirectUris: ValueSet.of(redirectUri),
     authentication: ClientAuthentication.SecretBasic(standardExterns.digestClientSecret(secret)),
+    scopes: ValueSet.of(Scope.Openid, Scope.Profile),
   });
   return {
     registration: { id, name: ClientName.from("デモ用クライアント"), registration },

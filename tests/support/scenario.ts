@@ -90,6 +90,7 @@ export const scenarioOf = (m: Module): readonly ScenarioStep[] => {
   step("plain の code_challenge_method は、失敗として記録する", "startRequestAction", { ...start, rid: "r3", challenge: some(challenge), challengeMethod: "plain" }, "Applied");
   step("prompt=create の認可リクエストを始める", "startRequestAction", { ...start, rid: "r5", raw: "create", challenge: some(challenge) }, "Applied");
   step("新規登録する", "registerAction", { rid: "r5", actor: "b1", presented: own, account: "a2", browserSecret: "browser-2".padEnd(43, "x") }, "Applied");
+  step("登録内容に無い scope を含むリクエストは、その scope を除いて受け付ける", "startRequestAction", { ...start, rid: "r9", client: "c2", uri: `${uri}/`, scope: "openid profile email", challenge: some(challenge) }, "Applied");
   const client = "https://client.example/client.json";
   const document = some(record({
     status: 200,

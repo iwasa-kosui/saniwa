@@ -51,12 +51,14 @@ type Config struct {
 	IdTokenLifetime Duration
 	// session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
 	AuthenticationContext value.Option[AuthenticationContext]
-	// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+	// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
 	RegisteredClients value.Map[ClientId, ClientRegistration]
 	// session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
 	Endpoints Endpoints
 	// session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
 	ClientIdMetadataDocuments ClientIdMetadataDocuments
+	// session/client-document/scopes: 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない
+	DocumentClientScopes value.Set[Scope]
 }
 
 // ModelConfig は、モデル検査で使う設定を返す。本番では使わない。
@@ -83,6 +85,7 @@ func ModelConfig() Config {
 					Authentication: ClientAuthenticationSecretBasic{
 						value.Must(ParseSecretDigest("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
 					},
+					Scopes: value.SetOf(ScopeOpenid, ScopeProfile, ScopeEmail, ScopeAddress, ScopePhone),
 				},
 			),
 			value.EntryOf(
@@ -93,6 +96,7 @@ func ModelConfig() Config {
 					Authentication: ClientAuthenticationSecretPost{
 						value.Must(ParseSecretDigest("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4")),
 					},
+					Scopes: value.SetOf(ScopeOpenid, ScopeProfile),
 				},
 			),
 			value.EntryOf(
@@ -105,6 +109,7 @@ func ModelConfig() Config {
 						value.Must(ParseRedirectUri("https://127.0.0.1:8443/callback")),
 					),
 					Authentication: ClientAuthenticationNoAuthentication{},
+					Scopes:         value.SetOf(ScopeOpenid, ScopeProfile, ScopeEmail, ScopeAddress, ScopePhone),
 				},
 			),
 			value.EntryOf(
@@ -113,6 +118,7 @@ func ModelConfig() Config {
 					ApplicationType: value.Some(ApplicationTypeWeb),
 					RedirectUris:    value.SetOf(value.Must(ParseRedirectUri("https://127.0.0.1:8443/callback"))),
 					Authentication:  ClientAuthenticationNoAuthentication{},
+					Scopes:          value.SetOf(ScopeOpenid, ScopeProfile, ScopeEmail, ScopeAddress, ScopePhone),
 				},
 			),
 		),
@@ -123,6 +129,7 @@ func ModelConfig() Config {
 			Jwks:          value.Must(ParseServerUri("https://op.example/jwks")),
 		},
 		ClientIdMetadataDocuments: ClientIdMetadataDocumentsEnabled,
+		DocumentClientScopes:      value.SetOf(ScopeOpenid),
 	}
 }
 
@@ -148,6 +155,7 @@ func New(externs Externs, config Config) (*Provider, error) {
 		config.RegisteredClients,
 		config.Endpoints,
 		config.ClientIdMetadataDocuments,
+		config.DocumentClientScopes,
 	)
 	p := &Provider{externs: externs, config: config}
 	if !p.CodeLifetimeAllowed(config.CodeLifetime) {
@@ -164,6 +172,9 @@ func New(externs Externs, config Config) (*Provider, error) {
 	}
 	if !p.RegisteredClientsAllowed(config.RegisteredClients) {
 		return nil, &value.ConfigError{Name: "registeredClients"}
+	}
+	if !p.DocumentClientScopesAllowed(config.DocumentClientScopes) {
+		return nil, &value.ConfigError{Name: "documentClientScopes"}
 	}
 	if !p.IssuerAllowed(config.Issuer) {
 		return nil, &value.ConfigError{Name: "issuer"}
@@ -510,12 +521,18 @@ func (p *Provider) RegistrationFindings(registration ClientRegistration) Registr
 	return p.MergeFindings(
 		RegistrationFindings{
 			Violations: func() value.Set[RegistrationRule] {
+				// session/registration/scopes-openid: 登録する scope は openid を含む
+				if registration.Scopes.Has(ScopeOpenid) {
+					return value.SetOf[RegistrationRule]()
+				}
+				return value.SetOf(RegistrationRuleScopesIncludeOpenid)
+			}().Union(func() value.Set[RegistrationRule] {
 				// session/registration/redirect-uris-present: redirect_uri を1つ以上登録する
 				if registration.RedirectUris.Size().Greater(value.IntOf(0)) {
 					return value.SetOf[RegistrationRule]()
 				}
 				return value.SetOf(RegistrationRuleRedirectUrisPresent)
-			}().Union(func() value.Set[RegistrationRule] {
+			}()).Union(func() value.Set[RegistrationRule] {
 				// session/registration/native-public-client: ネイティブクライアントは、認証情報を登録しない
 				if !value.Equal(p.EffectiveApplicationType(registration.ApplicationType), ApplicationTypeNative) ||
 					value.Is[ClientAuthenticationNoAuthentication](registration.Authentication) {
@@ -941,12 +958,19 @@ func (p *Provider) DocumentApplicationType(document ClientDocument) ApplicationT
 	return ApplicationTypeWeb
 }
 
-// RegistrationOfDocument: 文書から、公開クライアントの登録内容を作る
+// DocumentClientScopesAllowed: 設定で渡す、文書で登録するクライアントの scope が、openid を含むか判定する
+func (p *Provider) DocumentClientScopesAllowed(scopes value.Set[Scope]) bool {
+	// session/config/document-client-scopes: 文書で登録するクライアントに許可する scope は openid を含む
+	return scopes.Has(ScopeOpenid)
+}
+
+// RegistrationOfDocument: 文書から、公開クライアントの登録内容を作る。scope には、文書の値を使わず documentClientScopes を入れる
 func (p *Provider) RegistrationOfDocument(document ClientDocument) ClientRegistration {
 	return ClientRegistration{
 		ApplicationType: value.Some(p.DocumentApplicationType(document)),
 		RedirectUris:    document.RedirectUris,
 		Authentication:  ClientAuthenticationNoAuthentication{},
+		Scopes:          p.config.DocumentClientScopes,
 	}
 }
 
@@ -1115,6 +1139,27 @@ func (p *Provider) RequestedScopes(scope ScopeParam) value.Set[Scope] {
 	})
 }
 
+// HasUnsupportedScope: scope の空白で区切った値に、対応しない値があるか判定する。空の要素は数えない
+func (p *Provider) HasUnsupportedScope(raw ScopeParam) bool {
+	known := value.MapSet(supportedScopes, func(supported Scope) ScopeToken { return p.ScopeToken(supported) })
+	// session/registration/scope-unknown-rejected: 登録する scope に対応しない値があれば、無視せず失敗にする
+	return value.FoldList(
+		value.Split(raw.text, " ", func(text value.Text) ScopeToken { return ScopeToken{text} }),
+		false,
+		func(seen bool, token ScopeToken) bool {
+			return seen || (!value.Equal(token, value.Must(ParseScopeToken(""))) && !known.Has(token))
+		},
+	)
+}
+
+// ParseRegisteredScopes: クライアントに登録する scope の空白で区切った値を、集合にする。大文字小文字を区別し、対応しない値があれば失敗を返す
+func (p *Provider) ParseRegisteredScopes(raw ScopeParam) value.Result[value.Set[Scope], RegisteredScopeError] {
+	if p.HasUnsupportedScope(raw) {
+		return value.Err[value.Set[Scope]](RegisteredScopeErrorUnknownValue)
+	}
+	return value.Ok[RegisteredScopeError](p.RequestedScopes(raw))
+}
+
 // GrantedScope: 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする
 func (p *Provider) GrantedScope(scopes value.Set[Scope]) GrantedScope {
 	given := value.MapSet(scopes, func(scope Scope) ScopeToken { return p.ScopeToken(scope) })
@@ -1148,8 +1193,8 @@ func (p *Provider) ChallengeMethodSupported(params StartParams) bool {
 		supportedChallengeMethods.Has(params.ChallengeMethod)
 }
 
-// ParameterError: 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
-func (p *Provider) ParameterError(params StartParams) value.Option[RedirectError] {
+// ParameterError: 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。scopes には、理解する scope のうち、クライアントの登録内容に含まれる値を渡す。エラーをリダイレクトで返すかは startFailureOf が決める
+func (p *Provider) ParameterError(params StartParams, scopes value.Set[Scope]) value.Option[RedirectError] {
 	// session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
 	if params.Malformed {
 		return value.Some(RedirectErrorInvalidRequest)
@@ -1171,7 +1216,7 @@ func (p *Provider) ParameterError(params StartParams) value.Option[RedirectError
 		return value.Some(RedirectErrorUnsupportedResponseType)
 	}
 	// session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-	if !p.IncludesOpenid(p.RequestedScopes(params.Scope)) {
+	if !p.IncludesOpenid(scopes) {
 		return value.Some(RedirectErrorInvalidScope)
 	}
 	if p.ChallengeMethodSupported(params) {
@@ -1624,7 +1669,7 @@ func (p *Provider) StartRequest(
 				Client:        params.Client,
 				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
-				Scopes:        p.RequestedScopes(params.Scope),
+				Scopes:        value.SetOf[Scope](),
 				Prompts:       value.SetOf[Prompt](),
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -1645,7 +1690,7 @@ func (p *Provider) StartRequest(
 				Client:        params.Client,
 				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
-				Scopes:        p.RequestedScopes(params.Scope),
+				Scopes:        value.SetOf[Scope](),
 				Prompts:       value.SetOf[Prompt](),
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -1658,7 +1703,11 @@ func (p *Provider) StartRequest(
 			Code: value.None[Code](),
 		}
 	}
-	if error2, ok := p.ParameterError(params).Get(); ok {
+	granted := p.RequestedScopes(params.Scope).Filter(func(requested Scope) bool {
+		// session/start/registered-scope: 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く
+		return registration.Scopes.Has(requested)
+	})
+	if error2, ok := p.ParameterError(params, granted).Get(); ok {
 		// session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
 		return Started{
 			Request: AuthRequest{
@@ -1666,7 +1715,7 @@ func (p *Provider) StartRequest(
 				Client:        params.Client,
 				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
-				Scopes:        p.RequestedScopes(params.Scope),
+				Scopes:        granted,
 				Prompts:       value.SetOf[Prompt](),
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -1688,7 +1737,7 @@ func (p *Provider) StartRequest(
 				Client:        params.Client,
 				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
-				Scopes:        p.RequestedScopes(params.Scope),
+				Scopes:        granted,
 				Prompts:       value.SetOf[Prompt](),
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -1708,7 +1757,7 @@ func (p *Provider) StartRequest(
 				Client:        params.Client,
 				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
-				Scopes:        p.RequestedScopes(params.Scope),
+				Scopes:        granted,
 				Prompts:       prompts,
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -1730,7 +1779,7 @@ func (p *Provider) StartRequest(
 				Client:        params.Client,
 				Source:        p.RegistrationSourceOf(params.Client),
 				RedirectUri:   params.RedirectUri,
-				Scopes:        p.RequestedScopes(params.Scope),
+				Scopes:        granted,
 				Prompts:       prompts,
 				MaxAge:        params.MaxAge,
 				IdTokenHint:   params.IdTokenHint,
@@ -1748,7 +1797,7 @@ func (p *Provider) StartRequest(
 		Client:        params.Client,
 		Source:        p.RegistrationSourceOf(params.Client),
 		RedirectUri:   params.RedirectUri,
-		Scopes:        p.RequestedScopes(params.Scope),
+		Scopes:        granted,
 		Prompts:       prompts,
 		MaxAge:        params.MaxAge,
 		IdTokenHint:   params.IdTokenHint,

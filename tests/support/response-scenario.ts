@@ -234,11 +234,11 @@ export const responseScenarioOf = (m: Module): readonly ResponseStep[] => {
   const documentBrowser = "browser-9".padEnd(43, "x");
   step("文書で登録したクライアントの同意の画面も、ホスト名を含む", "loginAction", { rid: "d1", actor: "b9", presented, account: "a1", browserSecret: documentBrowser },
     { tag: "Applied", response: signedIn(interactWith(ownHost, consent), some(documentBrowser)) });
+  refusedStart("文書で登録するクライアントの同意の無い scope の prompt=none は、リダイレクトせずに画面を返す", "u9", { browser: digestOf(documentBrowser), raw: "none", scope: "openid email" }, "UntrustedDestination");
   step("文書で登録したクライアントへの同意が済むと、発行の完了を求める", "consentAction", { rid: "d1", actor: digestOf(documentBrowser), presented, account: "a1" }, { tag: "Applied", response: complete(ownHost) });
   const documentSilent = { ...documentStart, browser: digestOf(documentBrowser), raw: "none" };
   const documentCode = "code-4".padEnd(43, "x");
   step("文書で登録するクライアントでも、ログイン済みで同意済みの prompt=none は、認可コードをリダイレクトで返す", "startRequestAction", { ...documentSilent, rid: "u8", authorizationCode: documentCode }, { tag: "Applied", response: started(redirect(documentCode)) });
-  refusedStart("文書で登録するクライアントの同意の無い scope の prompt=none は、リダイレクトせずに画面を返す", "u9", { browser: documentSilent.browser, raw: "none", scope: "openid email" }, "UntrustedDestination");
   const basicSecret = "secret-of-client-1-abcdefghijklmnopqrstuvwx";
   const postSecret = "secret-of-client-2-abcdefghijklmnopqrstuvwx";
   const basicHeader = tag("BasicHeader", record({ client: "c1", secret: basicSecret }));

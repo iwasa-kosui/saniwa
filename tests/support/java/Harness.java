@@ -497,7 +497,7 @@ public final class Harness {
       startsWith("フラグメントを持つ redirect_uri", clients, withClient(valid, "https://other.example/callback#x"));
       startsWith("http の redirect_uri", clients, withClient(valid, "http://other.example/callback"));
       for (String issuer : new String[] {"http://op.example", "https://op.example?a=1", "https://op.example#a"})
-        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), valid.requestCookieLimit(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.authenticationContext(), valid.registeredClients(), valid.endpoints(), valid.clientIdMetadataDocuments()));
+        startsWith("発行者 " + issuer, "設定 issuer が条件に反しています", new Config(valid.codeLifetime(), valid.accessTokenLifetime(), valid.requestLifetime(), valid.requestCookieLimit(), ServerUri.of(issuer), valid.idTokenLifetime(), valid.authenticationContext(), valid.registeredClients(), valid.endpoints(), valid.clientIdMetadataDocuments(), valid.documentClientScopes()));
     }
 
     private void clientIdMetadataDocuments() {
@@ -513,7 +513,7 @@ public final class Harness {
     }
 
     private static Config withClientIdMetadataDocuments(Config config, ClientIdMetadataDocuments setting) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), setting);
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), setting, config.documentClientScopes());
     }
 
     private static Config withLifetime(Duration codeLifetime) {
@@ -522,26 +522,26 @@ public final class Harness {
 
     private static Config withLifetimes(Duration codeLifetime, Duration accessTokenLifetime) {
       Config checked = Config.forModelChecking();
-      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.requestCookieLimit(), checked.issuer(), checked.idTokenLifetime(), checked.authenticationContext(), checked.registeredClients(), checked.endpoints(), checked.clientIdMetadataDocuments());
+      return new Config(codeLifetime, accessTokenLifetime, checked.requestLifetime(), checked.requestCookieLimit(), checked.issuer(), checked.idTokenLifetime(), checked.authenticationContext(), checked.registeredClients(), checked.endpoints(), checked.clientIdMetadataDocuments(), checked.documentClientScopes());
     }
 
     private static Config withIdTokenLifetime(Config config, Duration idTokenLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), idTokenLifetime, config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), idTokenLifetime, config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments(), config.documentClientScopes());
     }
 
     private static Config withRequestLifetime(Config config, Duration requestLifetime) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), requestLifetime, config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments(), config.documentClientScopes());
     }
 
     private static Config withRequestCookieLimit(Config config, long requestCookieLimit) {
-      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), requestCookieLimit, config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
+      return new Config(config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), requestCookieLimit, config.issuer(), config.idTokenLifetime(), config.authenticationContext(), config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments(), config.documentClientScopes());
     }
 
     private static Config withClient(Config config, String uri) {
       ClientRegistration registered = config.registeredClients().get(ClientId.of("c1"));
       return new Config(
         config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(), config.authenticationContext(),
-        config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints(), config.clientIdMetadataDocuments());
+        config.registeredClients().put(ClientId.of("added"), registered.withRedirectUris(ValueSet.of(RedirectUri.of(uri)))), config.endpoints(), config.clientIdMetadataDocuments(), config.documentClientScopes());
     }
 
     private void authenticationContext() {
@@ -571,7 +571,7 @@ public final class Harness {
     private static Config withAuthenticationContext(Config config, Option<AuthenticationContext> authenticationContext) {
       return new Config(
         config.codeLifetime(), config.accessTokenLifetime(), config.requestLifetime(), config.requestCookieLimit(), config.issuer(), config.idTokenLifetime(),
-        authenticationContext, config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments());
+        authenticationContext, config.registeredClients(), config.endpoints(), config.clientIdMetadataDocuments(), config.documentClientScopes());
     }
 
     private void standard() {

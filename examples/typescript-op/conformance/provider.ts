@@ -1,6 +1,6 @@
 import { none, ValueSet } from "../../../generated/typescript/runtime.ts";
 import {
-  AccountId, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement,
+  AccountId, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, Scope,
 } from "../../../generated/typescript/session.ts";
 import { standardExterns } from "../../../generated/typescript/standard.ts";
 import { base64url } from "../../../generated/typescript/std.ts";
@@ -41,13 +41,19 @@ const loginThrottle: LoginThrottleSettings = {
 
 export type ConformanceProvider = OpenIdProvider & { readonly credentials: Credentials };
 
-const registrationOf = ({ id, secret }: ClientCredentials, authenticationOf: typeof ClientAuthentication.SecretBasic): RegisteredClient => ({
+const openidOnly = ValueSet.of(Scope.Openid);
+const everyScope = ValueSet.of(Scope.Openid, Scope.Profile, Scope.Email, Scope.Address, Scope.Phone);
+
+const registrationOf = (
+  { id, secret }: ClientCredentials, authenticationOf: typeof ClientAuthentication.SecretBasic, scopes: ClientRegistration["scopes"],
+): RegisteredClient => ({
   id,
   name: ClientName.from("適合試験用クライアント"),
   registration: ClientRegistration.of({
     applicationType: none(),
     redirectUris: ValueSet.of(redirectUri),
     authentication: authenticationOf(standardExterns.digestClientSecret(secret)),
+    scopes,
   }),
 });
 
@@ -61,9 +67,9 @@ export const createConformanceProvider = async ({ clock, random, reportError }: 
     issuer: conformanceIssuer,
     users: [user],
     clients: [
-      registrationOf(clients.basic, ClientAuthentication.SecretBasic),
-      registrationOf(clients.basic2, ClientAuthentication.SecretBasic),
-      registrationOf(clients.post, ClientAuthentication.SecretPost),
+      registrationOf(clients.basic, ClientAuthentication.SecretBasic, everyScope),
+      registrationOf(clients.basic2, ClientAuthentication.SecretBasic, openidOnly),
+      registrationOf(clients.post, ClientAuthentication.SecretPost, openidOnly),
     ],
     signingKey: await generateSigningKey(),
     openStore: createMemoryStore,

@@ -488,6 +488,32 @@ func (v PromptError) WriteKey(key *value.Key) {
 	}
 }
 
+type RegisteredScopeError string
+
+const (
+	RegisteredScopeErrorUnknownValue RegisteredScopeError = "UnknownValue"
+)
+
+// ParseRegisteredScopeError は、宣言に無い名前をエラーにする。
+func ParseRegisteredScopeError(input string) (RegisteredScopeError, error) {
+	switch parsed := RegisteredScopeError(input); parsed {
+	case RegisteredScopeErrorUnknownValue:
+		return parsed, nil
+	default:
+		return "", &value.ParseError{Type: "RegisteredScopeError", Reason: "宣言に無い名前です"}
+	}
+}
+
+// WriteKey は、値の比較に使う表現を書き出す。
+func (v RegisteredScopeError) WriteKey(key *value.Key) {
+	switch v {
+	case RegisteredScopeErrorUnknownValue:
+		key.Variant(string(v))
+	default:
+		panic(value.Unexpected(v))
+	}
+}
+
 type Refusal string
 
 const (
@@ -1536,11 +1562,12 @@ type ClientRegistration struct {
 	ApplicationType value.Option[ApplicationType]
 	RedirectUris    value.Set[RedirectUri]
 	Authentication  ClientAuthentication
+	Scopes          value.Set[Scope]
 }
 
 // WriteKey は、値の比較に使う表現を書き出す。
 func (r ClientRegistration) WriteKey(key *value.Key) {
-	key.Fields(r.ApplicationType, r.RedirectUris, r.Authentication)
+	key.Fields(r.ApplicationType, r.RedirectUris, r.Authentication, r.Scopes)
 }
 
 // session/nonce/format: nonce は1文字以上512文字以下の ASCII の文字列である
@@ -3022,6 +3049,7 @@ const (
 	RegistrationRuleNativeHttpLoopbackOnly RegistrationRule = "NativeHttpLoopbackOnly"
 	RegistrationRuleNativeSchemeHasPeriod  RegistrationRule = "NativeSchemeHasPeriod"
 	RegistrationRuleNativeLocalhostWarned  RegistrationRule = "NativeLocalhostWarned"
+	RegistrationRuleScopesIncludeOpenid    RegistrationRule = "ScopesIncludeOpenid"
 )
 
 // ParseRegistrationRule は、宣言に無い名前をエラーにする。
@@ -3036,7 +3064,8 @@ func ParseRegistrationRule(input string) (RegistrationRule, error) {
 		RegistrationRuleWebNoCustomScheme,
 		RegistrationRuleNativeHttpLoopbackOnly,
 		RegistrationRuleNativeSchemeHasPeriod,
-		RegistrationRuleNativeLocalhostWarned:
+		RegistrationRuleNativeLocalhostWarned,
+		RegistrationRuleScopesIncludeOpenid:
 		return parsed, nil
 	default:
 		return "", &value.ParseError{Type: "RegistrationRule", Reason: "宣言に無い名前です"}
@@ -3055,7 +3084,8 @@ func (v RegistrationRule) WriteKey(key *value.Key) {
 		RegistrationRuleWebNoCustomScheme,
 		RegistrationRuleNativeHttpLoopbackOnly,
 		RegistrationRuleNativeSchemeHasPeriod,
-		RegistrationRuleNativeLocalhostWarned:
+		RegistrationRuleNativeLocalhostWarned,
+		RegistrationRuleScopesIncludeOpenid:
 		key.Variant(string(v))
 	default:
 		panic(value.Unexpected(v))
@@ -4173,6 +4203,13 @@ func (v RegistrationRule) Definition() RuleDefinition {
 			Title:      "ネイティブクライアントの redirect_uri は、localhost か、末尾の要素が localhost の名前をホストにしない。推奨されないが許す",
 			Field:      "redirectUris",
 			Severity:   RuleSeverityWarning,
+		}
+	case RegistrationRuleScopesIncludeOpenid:
+		return RuleDefinition{
+			Constraint: "session/registration/scopes-openid",
+			Title:      "登録する scope は openid を含む",
+			Field:      "scopes",
+			Severity:   RuleSeverityViolation,
 		}
 	default:
 		panic(value.Unexpected(v))

@@ -74,6 +74,8 @@ import {
   rfcTokenInvalidRequest,
   rfc9700PkceDowngrade,
   rfcTokenScope,
+  rfcScopeMayIgnore,
+  rfcScopeByClient,
   discoveryRequestUriDefault,
   rfc9110Ok,
   rfcPasswordBruteForce,
@@ -837,6 +839,38 @@ export const grantedScope = defineDecision({
   relates: [rfcTokenScope],
 });
 
+export const scopeLimitedByRegistration = defineDecision({
+  id: "saniwa/scope/limited-by-registration",
+  title: "クライアントの登録内容に無い scope は、エラーにせず除いて認可リクエストを続ける",
+  reason:
+    "RFC 6749 の3.3は、認可サーバーの方針に基づいて、要求された scope の一部か全部を無視することを認める。10.3は、要求された scope の扱いを決めるときにクライアントの身元を考慮し、要求より小さい権限を与えることを認める。saniwa は、理解しない scope を無視する扱いとそろえ、登録に無い scope も除いて続ける。除いた結果は、トークン応答の scope でクライアントに伝わる。除いた後に openid が無ければ、openid の無いリクエストと同じく invalid_scope で拒否する。同意画面、同意の記録、認可コード、アクセストークン、UserInfo は、除いた後の scope だけを扱う。",
+  relates: [rfcScopeMayIgnore, rfcScopeByClient, rfc9700MinimumPrivilege, rfcTokenScope],
+});
+
+export const registeredScopeStrict = defineDecision({
+  id: "saniwa/registration/scope-values",
+  title: "登録する scope に対応しない値があれば、無視せず誤りにする",
+  reason:
+    "登録する値は、組み込むアプリケーションかその管理者が決める。誤った値を無視すると、許可したつもりの scope が許可されず、原因がトークン応答の scope にしか現れない。このため saniwa は、登録する値の文字列を解析する規則で、対応しない値を失敗にする。空の要素と同じ値の重複は、認可リクエストの scope と同じく扱う。",
+  relates: [rfcScopeByClient],
+});
+
+export const documentScopeBySetting = defineDecision({
+  id: "saniwa/client-document/scope-by-setting",
+  title: "文書で登録するクライアントに許可する scope は、文書の値を使わず、OP の設定で決める",
+  reason:
+    "文書はクライアント自身が書くため、文書の scope の値を根拠にすると、クライアントが自分に権限を与えることになる。saniwa は、文書の scope の値を読まず、設定 documentClientScopes の値を登録内容の scope とする。既定は openid だけとし、ほかの scope は配備ごとに加える。設定が openid を含まなければ、OP を起動させない。",
+  relates: [rfcScopeByClient, rfc9700MinimumPrivilege],
+});
+
+export const registrationChangeNotRetroactive = defineDecision({
+  id: "saniwa/scope/registration-change",
+  title: "登録する scope の変更は、次の認可リクエストから適用し、発行済みのものには及ばない",
+  reason:
+    "規則は、認可リクエストの開始で登録内容と照合し、除いた後の scope を記録する。コードの交換と UserInfo は、記録した scope を使い、登録内容を読み直さない。このため、登録から scope を減らしても、操作待ちの認可リクエスト、発行済みの認可コードとアクセストークンの scope は変わらない。すぐに権限を取り上げる必要があれば、組み込むアプリケーションが記録を無効にする。",
+  relates: [rfc9700MinimumPrivilege],
+});
+
 export const metadataByRule = defineDecision({
   id: "saniwa/discovery/by-rule",
   title: "メタデータは、設定と、検証に使う定数から作る",
@@ -1302,6 +1336,10 @@ export const decisions = [
   malformedTokenParameters,
   clientIdMismatch,
   grantedScope,
+  scopeLimitedByRegistration,
+  registeredScopeStrict,
+  documentScopeBySetting,
+  registrationChangeNotRetroactive,
   metadataByRule,
   clientIdentifierRepresentatives,
   encodedDotSegments,

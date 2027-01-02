@@ -17,6 +17,7 @@ module session {
   type RedirectError = | RedirectError_InvalidRequest | RedirectError_LoginRequired | RedirectError_AccountSelectionRequired | RedirectError_ConsentRequired | RedirectError_AccessDenied | RedirectError_UnsupportedResponseType | RedirectError_InvalidScope | RedirectError_RequestNotSupported | RedirectError_RequestUriNotSupported
   type NoRedirectReason = | NoRedirectReason_UnknownClient | NoRedirectReason_MismatchedRedirectUri | NoRedirectReason_ClientDocumentUnavailable | NoRedirectReason_ClientDocumentRejected | NoRedirectReason_UntrustedDestination
   type PromptError = | PromptError_UnknownValue
+  type RegisteredScopeError = | RegisteredScopeError_UnknownValue
   type Refusal = | Refusal_WrongBrowser | Refusal_NotPending | Refusal_NotNextOperation | Refusal_NotLoggedIn | Refusal_UnknownAccount | Refusal_AlreadyRegistered | Refusal_AccountMismatch
   type Failure = | Failure_Redirected(RedirectError) | Failure_NotRedirected(NoRedirectReason)
   type ExchangeError = | ExchangeError_InvalidClient | ExchangeError_InvalidGrant | ExchangeError_CodeReplayed
@@ -64,7 +65,7 @@ module session {
   type HeaderCredentials = | HeaderCredentials_NoHeader | HeaderCredentials_UnusableHeader | HeaderCredentials_BasicHeader(BasicCredential)
   type BodySecret = | BodySecret_NoSecret | BodySecret_UnreadableSecret | BodySecret_ReadableSecret(ClientSecret) | BodySecret_UnsupportedCredentials | BodySecret_CombinedCredentials
   type PresentedClient = { client: ClientId, credentials: ClientCredentials }
-  type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication }
+  type ClientRegistration = { applicationType: Option_ApplicationType, redirectUris: Set[RedirectUri], authentication: ClientAuthentication, scopes: Set[Scope] }
   type Nonce = str
   type ServerUri = str
   type IdTokenClaims = { issuer: ServerUri, subject: AccountId, audience: ClientId, expiresAt: int, issuedAt: int, authTime: int, nonce: Option_Nonce, acr: Option_AcrValue }
@@ -130,7 +131,7 @@ module session {
   type UserInfoErrorResponse = { status: int, challenge: Option_HeaderValue, cacheControl: HeaderValue }
   type BearerErrorResponse = { status: int, challenge: HeaderValue, cacheControl: HeaderValue }
   type ClientLogin = { session: RequestId, code: CodeId, account: AccountId }
-  type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned
+  type RegistrationRule = | RegistrationRule_RedirectUrisPresent | RegistrationRule_NativePublicClient | RegistrationRule_UriInterpretable | RegistrationRule_NoFragment | RegistrationRule_NoUserinfo | RegistrationRule_WebNoHttp | RegistrationRule_WebNoCustomScheme | RegistrationRule_NativeHttpLoopbackOnly | RegistrationRule_NativeSchemeHasPeriod | RegistrationRule_NativeLocalhostWarned | RegistrationRule_ScopesIncludeOpenid
   type RegistrationFindings = { violations: Set[RegistrationRule], warnings: Set[RegistrationRule], unevaluated: Set[RegistrationRule] }
   type AcrValue = str
   type AuthenticationContext = { value: AcrValue, satisfiedByLoginsAfter: int }
@@ -215,6 +216,7 @@ module session {
   type Result_Granted_ExchangeError = | Result_Granted_ExchangeError_Ok(Granted) | Result_Granted_ExchangeError_Err(ExchangeError)
   type Result_PendingState_Refusal = | Result_PendingState_Refusal_Ok(PendingState) | Result_PendingState_Refusal_Err(Refusal)
   type Result_Set_Prompt_PromptError = | Result_Set_Prompt_PromptError_Ok(Set[Prompt]) | Result_Set_Prompt_PromptError_Err(PromptError)
+  type Result_Set_Scope_RegisteredScopeError = | Result_Set_Scope_RegisteredScopeError_Ok(Set[Scope]) | Result_Set_Scope_RegisteredScopeError_Err(RegisteredScopeError)
   type Result_Started_Refusal = | Result_Started_Refusal_Ok(Started) | Result_Started_Refusal_Err(Refusal)
   type Result_TokenId_BearerError = | Result_TokenId_BearerError_Ok(TokenId) | Result_TokenId_BearerError_Err(BearerError)
   type Result_TokenRequest_TokenError = | Result_TokenRequest_TokenError_Ok(TokenRequest) | Result_TokenRequest_TokenError_Err(TokenError)
@@ -228,7 +230,7 @@ module session {
   pure val issuer: ServerUri = "server_issuer"
   pure val idTokenLifetime: Duration = 3600
   pure val authenticationContext: Option_AuthenticationContext = Option_AuthenticationContext_Some({ value: "acr_password", satisfiedByLoginsAfter: 1 })
-  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1") }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2") }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication }))
+  pure val registeredClients: (ClientId -> ClientRegistration) = Map(("c1", { applicationType: Option_ApplicationType_None, redirectUris: Set("uri_callback"), authentication: ClientAuthentication_SecretBasic("digest_1"), scopes: Set(Scope_Openid, Scope_Profile, Scope_Email, Scope_Address, Scope_Phone) }), ("c2", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_callback_slash"), authentication: ClientAuthentication_SecretPost("digest_2"), scopes: Set(Scope_Openid, Scope_Profile) }), ("c3", { applicationType: Option_ApplicationType_Some(ApplicationType_Native), redirectUris: Set("uri_custom", "uri_loopback", "uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication, scopes: Set(Scope_Openid, Scope_Profile, Scope_Email, Scope_Address, Scope_Phone) }), ("c4", { applicationType: Option_ApplicationType_Some(ApplicationType_Web), redirectUris: Set("uri_web_loopback"), authentication: ClientAuthentication_NoAuthentication, scopes: Set(Scope_Openid, Scope_Profile, Scope_Email, Scope_Address, Scope_Phone) }))
   pure val loopbackHosts: Set[UriHost] = Set("host_v4", "host_v6", "host_localhost")
   pure val initialPending: PendingState = { selected: Option_AccountId_None, done: Set(), authenticated: Option_Authentication_None }
   pure val supportedResponseTypes: Set[ResponseTypeParam] = Set("response_type_code")
@@ -259,6 +261,7 @@ module session {
   pure val sharedSecretMethods: Set[DocumentAuthMethod] = Set("client_secret_basic", "client_secret_post", "client_secret_jwt")
   pure val documentGrantTypes: Set[DocumentGrantType] = Set("authorization_code")
   pure val documentResponseTypes: Set[DocumentResponseType] = Set("code")
+  pure val documentClientScopes: Set[Scope] = Set(Scope_Openid)
   pure val accountIds: Set[AccountId] = Set("a1", "a2")
   pure val browserIds: Set[BrowserId] = Set("b1", "b2", "b3", "b4", "b5", "b6")
   pure val clientCandidates: Set[ClientId] = Set("c1", "c2", "cx", "c3", "c4", "client_document", "attacker_document")
@@ -474,6 +477,8 @@ module session {
   }
   
   // クライアントの登録内容から、反する規則を、違反と警告と評価できない規則に分けて集める。違反が空なら適合とする
+  // 制約 session/registration/scopes-openid: 登録する scope は openid を含む
+  //   出典: saniwa/scope/openid-required 設計判断
   // 制約 session/registration/redirect-uris-present: redirect_uri を1つ以上登録する
   //   出典: oidc-dcr/redirect-uris/required OpenID Connect Dynamic Client Registration 1.0 2 (REQUIRED)
   // 制約 session/registration/native-public-client: ネイティブクライアントは、認証情報を登録しない
@@ -481,7 +486,7 @@ module session {
   //   出典: rfc8252/client-auth/no-shared-secret RFC 8252 8.5 (NOT RECOMMENDED)
   //   出典: rfc8252/client-auth/shared-secret-as-public RFC 8252 8.5 (MUST)
   //   出典: saniwa/client/native-public-only 設計判断
-  pure def registrationFindings(registration: ClientRegistration): RegistrationFindings = mergeFindings({ violations: (if ((registration.redirectUris.size() > 0)) Set() else Set(RegistrationRule_RedirectUrisPresent)).union(if (((effectiveApplicationType(registration.applicationType) == ApplicationType_Native) implies (registration.authentication == ClientAuthentication_NoAuthentication))) Set() else Set(RegistrationRule_NativePublicClient)), warnings: Set(), unevaluated: Set() }, registration.redirectUris.fold({ violations: Set(), warnings: Set(), unevaluated: Set() }, (found, uri) => mergeFindings(found, redirectUriFindings(effectiveApplicationType(registration.applicationType), uri))))
+  pure def registrationFindings(registration: ClientRegistration): RegistrationFindings = mergeFindings({ violations: (if (registration.scopes.contains(Scope_Openid)) Set() else Set(RegistrationRule_ScopesIncludeOpenid)).union(if ((registration.redirectUris.size() > 0)) Set() else Set(RegistrationRule_RedirectUrisPresent)).union(if (((effectiveApplicationType(registration.applicationType) == ApplicationType_Native) implies (registration.authentication == ClientAuthentication_NoAuthentication))) Set() else Set(RegistrationRule_NativePublicClient)), warnings: Set(), unevaluated: Set() }, registration.redirectUris.fold({ violations: Set(), warnings: Set(), unevaluated: Set() }, (found, uri) => mergeFindings(found, redirectUriFindings(effectiveApplicationType(registration.applicationType), uri))))
   
   // 設定で渡すすべてのクライアントが、登録時の規則に適合するか判定する
   // 制約 session/config/registered-clients: 登録時の規則に反するクライアントを、設定で受け付けない
@@ -774,8 +779,15 @@ module session {
     | Option_ApplicationType_None => if (document.redirectUris.exists(uri => isHttpLoopbackUri(uri))) ApplicationType_Native else ApplicationType_Web
   }
   
-  // 文書から、公開クライアントの登録内容を作る
-  pure def registrationOfDocument(document: ClientDocument): ClientRegistration = { applicationType: Option_ApplicationType_Some(documentApplicationType(document)), redirectUris: document.redirectUris, authentication: ClientAuthentication_NoAuthentication }
+  // 設定で渡す、文書で登録するクライアントの scope が、openid を含むか判定する
+  // 制約 session/config/document-client-scopes: 文書で登録するクライアントに許可する scope は openid を含む
+  //   出典: saniwa/client-document/scope-by-setting 設計判断
+  //   出典: saniwa/scope/openid-required 設計判断
+  //   出典: saniwa/config/checked-at-start 設計判断
+  pure def documentClientScopesAllowed(scopes: Set[Scope]): bool = scopes.contains(Scope_Openid)
+  
+  // 文書から、公開クライアントの登録内容を作る。scope には、文書の値を使わず documentClientScopes を入れる
+  pure def registrationOfDocument(document: ClientDocument): ClientRegistration = { applicationType: Option_ApplicationType_Some(documentApplicationType(document)), redirectUris: document.redirectUris, authentication: ClientAuthentication_NoAuthentication, scopes: documentClientScopes }
   
   // 登録内容が登録時の規則に適合すれば返す。反する規則があれば、その規則を失敗の理由に含めて返す
   // 制約 session/client-document/registration: 文書から作った登録内容は、登録時の規則に適合する
@@ -897,6 +909,10 @@ module session {
   //   出典: saniwa/scope/standard 設計判断
   pure def requestedScopes(scope: ScopeParam): Set[Scope] = if ((scope == "scope_openid")) Set(Scope_Openid) else if ((scope == "scope_openid_profile")) Set(Scope_Openid, Scope_Profile) else if ((scope == "scope_openid_email")) Set(Scope_Openid, Scope_Email) else if ((scope == "scope_openid_contact")) Set(Scope_Openid, Scope_Address, Scope_Phone) else if ((scope == "scope_empty")) Set() else if ((scope == "scope_profile")) Set(Scope_Profile) else if ((scope == "scope_similar")) Set() else Set()
   
+  // クライアントに登録する scope の空白で区切った値を、集合にする。大文字小文字を区別し、対応しない値があれば失敗を返す
+  // Quint 向けの抽象で置換 (具体定義は DSL に保持)
+  pure def parseRegisteredScopes(raw: ScopeParam): Result_Set_Scope_RegisteredScopeError = if ((raw == "scope_openid")) Result_Set_Scope_RegisteredScopeError_Ok(Set(Scope_Openid)) else if ((raw == "scope_openid_profile")) Result_Set_Scope_RegisteredScopeError_Ok(Set(Scope_Openid, Scope_Profile)) else if ((raw == "scope_openid_email")) Result_Set_Scope_RegisteredScopeError_Ok(Set(Scope_Openid, Scope_Email)) else if ((raw == "scope_openid_contact")) Result_Set_Scope_RegisteredScopeError_Ok(Set(Scope_Openid, Scope_Address, Scope_Phone)) else if ((raw == "scope_empty")) Result_Set_Scope_RegisteredScopeError_Ok(Set()) else if ((raw == "scope_profile")) Result_Set_Scope_RegisteredScopeError_Ok(Set(Scope_Profile)) else if ((raw == "scope_similar")) Result_Set_Scope_RegisteredScopeError_Err(RegisteredScopeError_UnknownValue) else Result_Set_Scope_RegisteredScopeError_Err(RegisteredScopeError_UnknownValue)
+  
   // 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする
   // Quint 向けの抽象で置換 (具体定義は DSL に保持)
   // 制約 session/token-response/scope: トークン応答の scope は、与えた scope の値をすべて含み、ほかの値を含まない
@@ -918,7 +934,7 @@ module session {
   //   出典: saniwa/pkce/s256-only 設計判断
   pure def challengeMethodSupported(params: StartParams): bool = ((params.codeChallenge == Option_CodeChallenge_None) or supportedChallengeMethods.contains(params.challengeMethod))
   
-  // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
+  // 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。scopes には、理解する scope のうち、クライアントの登録内容に含まれる値を渡す。エラーをリダイレクトで返すかは startFailureOf が決める
   // 制約 session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
   //   出典: rfc6749/authorization-endpoint/parameter-once RFC 6749 3.1 (MUST NOT)
   //   出典: rfc6749/error-response/invalid-request RFC 6749 4.1.2.1 (語なし)
@@ -938,7 +954,7 @@ module session {
   // 制約 session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
   //   出典: rfc6749/error-response/invalid-scope RFC 6749 4.1.2.1 (語なし)
   //   出典: saniwa/scope/openid-required 設計判断
-  pure def parameterError(params: StartParams): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if (not(supportedResponseTypes.contains(params.responseType))) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(requestedScopes(params.scope)))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
+  pure def parameterError(params: StartParams, scopes: Set[Scope]): Option_RedirectError = if (params.malformed) Option_RedirectError_Some(RedirectError_InvalidRequest) else if ((params.requestObject == RequestObjectUse_Request)) Option_RedirectError_Some(RedirectError_RequestNotSupported) else if ((params.requestObject == RequestObjectUse_RequestUri)) Option_RedirectError_Some(RedirectError_RequestUriNotSupported) else if ((params.responseType == "response_type_empty")) Option_RedirectError_Some(RedirectError_InvalidRequest) else if (not(supportedResponseTypes.contains(params.responseType))) Option_RedirectError_Some(RedirectError_UnsupportedResponseType) else if (not(includesOpenid(scopes))) Option_RedirectError_Some(RedirectError_InvalidScope) else if (challengeMethodSupported(params)) Option_RedirectError_None else Option_RedirectError_Some(RedirectError_InvalidRequest)
   
   // redirect_uri がクライアントの登録内容と一致するか検証し、一致しなければリダイレクトしない失敗の理由を返す
   // 制約 session/destination/registered-uri: redirect_uri が登録値のいずれかと一致しなければ、リダイレクトしない
@@ -1221,6 +1237,12 @@ module session {
   // 制約 session/start/destination-rejected: 宛先が不正なリクエストは、リダイレクトを伴わない失敗にする
   //   出典: rfc6749/redirect-error/no-automatic-redirect RFC 6749 4.1.2.1 (MUST NOT)
   //   出典: oidc-core/auth-request/validate OpenID Connect Core 1.0 3.1.2.2 (MUST)
+  // 制約 session/start/registered-scope: 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く
+  //   出典: rfc6749/scope/may-ignore RFC 6749 3.3 (MAY)
+  //   出典: rfc6749/scope/client-identity RFC 6749 10.3 (SHOULD)
+  //   出典: rfc9700/access-token/minimum-privilege RFC 9700 2.3 (SHOULD)
+  //   出典: saniwa/scope/limited-by-registration 設計判断
+  //   出典: saniwa/scope/registration-change 設計判断
   // 制約 session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
   //   出典: oidc-core/auth-request/error-response OpenID Connect Core 1.0 3.1.2.2 (MUST)
   //   出典: saniwa/parameter/check-order 設計判断
@@ -1236,22 +1258,25 @@ module session {
   // 制約 session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
   //   出典: saniwa/request/authorization-outcome 設計判断
   pure def startRequest(params: StartParams, ctx: Context, now: int, codeId: CodeId, binding: RequestBindingId, settings: OpSettings): Started = match registrationOf(params.client, params.document) {
-    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
+    | Result_ClientRegistration_NoRedirectReason_Err(reason) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: Set(), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
     | Result_ClientRegistration_NoRedirectReason_Ok(registration) => match checkDestination(registration, params.redirectUri) {
-        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
-        | Option_NoRedirectReason_None => match parameterError(params) {
-            | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(error))) }, code: Option_Code_None }
-            | Option_RedirectError_None => match parsePrompt(params.prompt) {
-                | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None }
-                | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else {
-                    val base = { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: requestedScopes(params.scope), prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
-                    match authorize(base, initialPending, ctx, now) {
-                      | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
-                      | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
-                      | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(startFailureOf(params.client, failure))), code: Option_Code_None }
+        | Option_NoRedirectReason_Some(reason) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: Set(), prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_NotRedirected(reason))) }, code: Option_Code_None }
+        | Option_NoRedirectReason_None => {
+            val granted = requestedScopes(params.scope).filter(requested => registration.scopes.contains(requested))
+            match parameterError(params, granted) {
+              | Option_RedirectError_Some(error) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: granted, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(error))) }, code: Option_Code_None }
+              | Option_RedirectError_None => match parsePrompt(params.prompt) {
+                  | Result_Set_Prompt_PromptError_Err(_) => { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: granted, prompts: Set(), maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None }
+                  | Result_Set_Prompt_PromptError_Ok(prompts) => if (hasPromptConflict(prompts)) { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: granted, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else if (((params.codeChallenge == Option_CodeChallenge_None) and pkceRequired(settings, registration.authentication))) { request: { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: granted, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Failed(startFailureOf(params.client, Failure_Redirected(RedirectError_InvalidRequest))) }, code: Option_Code_None } else {
+                      val base = { binding: binding, client: params.client, source: registrationSourceOf(params.client), redirectUri: params.redirectUri, scopes: granted, prompts: prompts, maxAge: params.maxAge, idTokenHint: params.idTokenHint, codeChallenge: params.codeChallenge, nonce: params.nonce, clientState: params.clientState, expiresAt: requestExpiryAt(now), state: RequestState_Pending(initialPending) }
+                      match authorize(base, initialPending, ctx, now) {
+                        | Authorization_Waiting(pending) => { request: base.with("state", RequestState_Pending(pending)), code: Option_Code_None }
+                        | Authorization_Granted(code) => { request: base.with("state", RequestState_Issued(codeId)), code: Option_Code_Some(code) }
+                        | Authorization_Rejected(failure) => { request: base.with("state", RequestState_Failed(startFailureOf(params.client, failure))), code: Option_Code_None }
+                      }
                     }
-                  }
-              }
+                }
+            }
           }
       }
   }
@@ -6720,6 +6745,13 @@ module session {
     | AuthorizationResponse_ShowError(_) => true
   }))))
   
+  // 制約 session/invariant/scopes-within-registration: 認可リクエスト、認可コード、アクセストークンの scope は、クライアントの登録内容に含まれる
+  //   出典: rfc6749/scope/may-ignore RFC 6749 3.3 (MAY)
+  //   出典: rfc6749/scope/client-identity RFC 6749 10.3 (SHOULD)
+  //   出典: rfc9700/access-token/minimum-privilege RFC 9700 2.3 (SHOULD)
+  //   出典: saniwa/scope/limited-by-registration 設計判断
+  val scopesWithinRegistration = ((requests.keys().forall(request => requests.get(request).scopes.forall(scope => (registeredClients.keys().contains(requests.get(request).client) and registeredClients.get(requests.get(request).client).scopes.contains(scope)))) and codes.keys().forall(code => codes.get(code).scopes.forall(scope => (registeredClients.keys().contains(codes.get(code).client) and registeredClients.get(codes.get(code).client).scopes.contains(scope))))) and tokens.keys().forall(token => tokens.get(token).scopes.forall(scope => (registeredClients.keys().contains(tokens.get(token).client) and registeredClients.get(tokens.get(token).client).scopes.contains(scope)))))
+  
   // 制約 session/invariant/disclosure-limited: UserInfo が利用者の情報を返すのは、発行してから有効期間が過ぎておらず、失効もしていないアクセストークンに対してだけである。返すのは、コードを発行した利用者の、認可リクエストが求めて利用者が同意した scope のクレームだけである。誰がトークンを持っているかによらない
   //   出典: rfc6750/token/lifetime-limited RFC 6750 5.2 (MUST)
   //   出典: rfc6750/error/invalid-token RFC 6750 3.1 (SHOULD)
@@ -7322,6 +7354,7 @@ module session {
     tokenRequestChecked,
     tokenClientRead,
     metadataConsistent,
+    scopesWithinRegistration,
     disclosureLimited,
     userInfoClaimsPublished,
     foreignAttributesWithheld,
@@ -7609,6 +7642,16 @@ module session {
     | RequestState_Issued(_) => false
     | RequestState_Failed(_) => false
   }))))
+  
+  // 登録内容に無い scope を含むリクエストが、その scope を除いてコードの発行まで進む
+  val reachUnregisteredScopeDropped = requests.keys().exists(request => (requestedScopes(submissions.get(request).scope).exists(scope => not(requests.get(request).scopes.contains(scope))) and (match requests.get(request).state {
+    | RequestState_Pending(_) => false
+    | RequestState_Issued(_) => true
+    | RequestState_Failed(_) => false
+  })))
+  
+  // 登録内容に含まれる値が残っても、openid が残らないリクエストは invalid_scope で失敗する
+  val reachScopeWithoutOpenidRejected = requests.keys().exists(request => (((requests.get(request).scopes.size() > 0) and not(requests.get(request).scopes.contains(Scope_Openid))) and (requests.get(request).state == RequestState_Failed(Failure_Redirected(RedirectError_InvalidScope)))))
   
   // 同意した scope のクレームを UserInfo で返せる
   val reachUserInfoClaims = tokenValues.exists(accessToken => match userInfo(if (tokens.keys().contains(tokenIdOf(accessToken))) Option_Token_Some(tokens.get(tokenIdOf(accessToken))) else Option_Token_None, clock, if (tokens.keys().contains(tokenIdOf(accessToken))) Option_AccountClaims_Some({ account: tokens.get(tokenIdOf(accessToken)).account, name: Option_DisplayText_Some("display_1"), givenName: Option_DisplayText_Some("display_1"), familyName: Option_DisplayText_Some("display_1"), middleName: Option_DisplayText_Some("display_1"), nickname: Option_DisplayText_Some("display_1"), preferredUsername: Option_DisplayText_Some("display_1"), profile: Option_WebUri_Some("web_1"), picture: Option_WebUri_Some("web_1"), website: Option_WebUri_Some("web_1"), gender: Option_DisplayText_Some("display_1"), birthdate: Option_Birthdate_Some("birthdate_1"), zoneinfo: Option_TimeZoneName_Some("zone_1"), locale: Option_LanguageTag_Some("language_1"), updatedAt: Option_Int_Some(0), email: Option_AccountEmail_Some({ address: "email_1", verified: true }), phone: Option_AccountPhone_Some({ number: "phone_1", verified: false }), address: Option_PostalAddress_Some({ formatted: Option_AddressText_Some("address_1"), streetAddress: Option_AddressText_Some("address_1"), locality: Option_AddressText_Some("address_1"), region: Option_AddressText_Some("address_1"), postalCode: Option_AddressText_Some("address_1"), country: Option_AddressText_Some("address_1") }) }) else Option_AccountClaims_None) {

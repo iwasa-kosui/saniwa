@@ -1,7 +1,7 @@
 {
   "format": "saniwa-trace/3",
   "module": "session",
-  "hash": "sha256:e0d7be9178d80b2fdd9829c307396673418f95e8ede0027ab5f2896afeb8c45f",
+  "hash": "sha256:5c1d7b9fc4175fa20abaa5b5d06fec9a21110dbd999765f169109a99d88a14ae",
   "documents": [
     {
       "id": "oauth-cimd",
@@ -5968,6 +5968,63 @@
       ]
     },
     {
+      "id": "rfc6749/scope/client-identity",
+      "title": "要求された scope の扱いを決めるときに、クライアントの身元を考慮する",
+      "document": "rfc6749",
+      "section": "10.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-10.3",
+      "keyword": "SHOULD",
+      "obligation": "推奨",
+      "quote": "The authorization server SHOULD take the client identity into account when choosing how to honor the requested scope and MAY issue an access token with less rights than requested.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "アクセストークンを発行するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/client-document/scopes",
+        "session/start/registered-scope"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/scopes-within-registration"
+      ],
+      "reaches": [],
+      "mutants": [
+        "ignoreClientScopes"
+      ]
+    },
+    {
+      "id": "rfc6749/scope/may-ignore",
+      "title": "認可サーバーの方針に基づいて、要求された scope の一部か全部を無視してよい",
+      "document": "rfc6749",
+      "section": "3.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-3.3",
+      "keyword": "MAY",
+      "obligation": "任意",
+      "quote": "The authorization server MAY fully or partially ignore the scope requested by the client, based on the authorization server policy or the resource owner's instructions.",
+      "quoteVerified": true,
+      "subject": "OP",
+      "condition": "クライアントが scope を要求するとき",
+      "leadIn": null,
+      "items": [],
+      "checkedByItems": false,
+      "notApplied": null,
+      "constraints": [
+        "session/start/registered-scope"
+      ],
+      "notCountedConstraints": [],
+      "invariants": [
+        "session/invariant/scopes-within-registration"
+      ],
+      "reaches": [],
+      "mutants": [
+        "ignoreClientScopes"
+      ]
+    },
+    {
       "id": "rfc6749/token-endpoint/client-authenticate",
       "title": "機密クライアントなどはトークンエンドポイントで認証する",
       "document": "rfc6749",
@@ -8136,6 +8193,8 @@
       "checkedByItems": false,
       "notApplied": null,
       "constraints": [
+        "session/client-document/scopes",
+        "session/start/registered-scope",
         "session/user-info/released-by-address",
         "session/user-info/released-by-email",
         "session/user-info/released-by-phone",
@@ -8143,11 +8202,13 @@
       ],
       "notCountedConstraints": [],
       "invariants": [
-        "session/invariant/disclosure-limited"
+        "session/invariant/disclosure-limited",
+        "session/invariant/scopes-within-registration"
       ],
       "reaches": [],
       "mutants": [
         "grantUnrequestedScopes",
+        "ignoreClientScopes",
         "ignoreTokenExpiry",
         "ignoreTokenRevocation",
         "neverExpiringToken",
@@ -9381,6 +9442,20 @@
       ]
     },
     {
+      "id": "saniwa/client-document/scope-by-setting",
+      "title": "文書で登録するクライアントに許可する scope は、文書の値を使わず、OP の設定で決める",
+      "reason": "文書はクライアント自身が書くため、文書の scope の値を根拠にすると、クライアントが自分に権限を与えることになる。saniwa は、文書の scope の値を読まず、設定 documentClientScopes の値を登録内容の scope とする。既定は openid だけとし、ほかの scope は配備ごとに加える。設定が openid を含まなければ、OP を起動させない。",
+      "relates": [
+        "rfc6749/scope/client-identity",
+        "rfc9700/access-token/minimum-privilege"
+      ],
+      "constraints": [
+        "session/client-document/scopes",
+        "session/config/document-client-scopes"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/client-document/screens",
       "title": "文書の取得が一時的に失敗した場合と、文書を受け入れない場合は、異なる理由の画面を HTTP 400 で返す",
       "reason": "文書が無い場合は、時間をおいた再試行で成功することがある。検証に失敗した場合は、クライアントの提供元が文書を直すまで成功しない。利用者への案内が異なるため、saniwa は、画面の理由を ClientDocumentUnavailable と ClientDocumentRejected に分ける。設定が Disabled の場合と、client_id が文書の URL として正しくない場合は、UnknownClient とする。どの場合もリダイレクトしない。認可エンドポイントで返す状態コードを、草案は定めない。リクエストが指定した URL の失敗でサーバーのエラーを増やさないよう、saniwa は 400 を返す。検証の失敗の詳細は画面に示さず、外側の層が documentRegistration の結果をログに残す。CIMD の -03 の 6.1 は、通信の失敗とタイムアウトを一時的な失敗の例に挙げ、取得できたが不正な文書を恒久的な失敗とする。同じ節は、状態コードごとの分類を定めていない。このため saniwa が分類を決めた。saniwa は、状態コードが 408、429、500 から 599 の場合を一時的な失敗とし、画面の理由を ClientDocumentUnavailable とする。saniwa は、404 と 410 を含むほかの 200 以外の状態コードと、文書の検証の失敗を、ClientDocumentRejected とする。RFC 9110 は、503 を一時的な過負荷か保守とし、408 では再送を認める。RFC 6585 は、429 で待ち時間を示せるとする。RFC 9110 は、500、502、504 が一時的か恒久的かを書いていない。saniwa は、サーバー側の失敗は再試行で成功する場合があると判断して、これらを一時的な失敗に含めた。404 は、一時的か恒久的かを示さない状態コードである (RFC 9110 の 15.5.5)。saniwa は、404 は client_id の誤りで返ることが多いと判断して、提供元への連絡を案内する側に残した。",
@@ -9559,6 +9634,7 @@
       "constraints": [
         "session/config/access-token-lifetime",
         "session/config/code-lifetime",
+        "session/config/document-client-scopes",
         "session/config/endpoints",
         "session/config/id-token-lifetime",
         "session/config/issuer",
@@ -9917,6 +9993,7 @@
         "session/model/metadata-value-representatives",
         "session/model/nonce-representatives",
         "session/model/phone-number-representatives",
+        "session/model/registered-scopes-table",
         "session/model/requested-scopes-table",
         "session/model/response-type-representatives",
         "session/model/scope-param-representatives",
@@ -10369,6 +10446,18 @@
       "invariants": []
     },
     {
+      "id": "saniwa/registration/scope-values",
+      "title": "登録する scope に対応しない値があれば、無視せず誤りにする",
+      "reason": "登録する値は、組み込むアプリケーションかその管理者が決める。誤った値を無視すると、許可したつもりの scope が許可されず、原因がトークン応答の scope にしか現れない。このため saniwa は、登録する値の文字列を解析する規則で、対応しない値を失敗にする。空の要素と同じ値の重複は、認可リクエストの scope と同じく扱う。",
+      "relates": [
+        "rfc6749/scope/client-identity"
+      ],
+      "constraints": [
+        "session/registration/scope-unknown-rejected"
+      ],
+      "invariants": []
+    },
+    {
       "id": "saniwa/request/authorization-outcome",
       "title": "認可の結果をリクエストの状態に対応づける",
       "reason": "認可の結果のうち、操作待ちは操作待ちの状態に、発行はコードの発行済みの状態に、拒否は失敗の状態に対応づける。結果と状態の対応を定める規定は、確認した節に見当たらないため、saniwa が決めた。",
@@ -10736,6 +10825,24 @@
       "invariants": []
     },
     {
+      "id": "saniwa/scope/limited-by-registration",
+      "title": "クライアントの登録内容に無い scope は、エラーにせず除いて認可リクエストを続ける",
+      "reason": "RFC 6749 の3.3は、認可サーバーの方針に基づいて、要求された scope の一部か全部を無視することを認める。10.3は、要求された scope の扱いを決めるときにクライアントの身元を考慮し、要求より小さい権限を与えることを認める。saniwa は、理解しない scope を無視する扱いとそろえ、登録に無い scope も除いて続ける。除いた結果は、トークン応答の scope でクライアントに伝わる。除いた後に openid が無ければ、openid の無いリクエストと同じく invalid_scope で拒否する。同意画面、同意の記録、認可コード、アクセストークン、UserInfo は、除いた後の scope だけを扱う。",
+      "relates": [
+        "rfc6749/scope/client-identity",
+        "rfc6749/scope/may-ignore",
+        "rfc6749/token-response/scope",
+        "rfc9700/access-token/minimum-privilege"
+      ],
+      "constraints": [
+        "session/registration/clients",
+        "session/start/registered-scope"
+      ],
+      "invariants": [
+        "session/invariant/scopes-within-registration"
+      ]
+    },
+    {
       "id": "saniwa/scope/openid-required",
       "title": "openid を含まない認可リクエストは、invalid_scope で拒否する",
       "reason": "scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。",
@@ -10745,12 +10852,26 @@
         "oidc-core/token-request/oidc-request"
       ],
       "constraints": [
+        "session/config/document-client-scopes",
         "session/parameter/scope-openid",
+        "session/registration/scopes-openid",
         "session/scope/openid"
       ],
       "invariants": [
         "session/invariant/unsupported-parameters-rejected"
       ]
+    },
+    {
+      "id": "saniwa/scope/registration-change",
+      "title": "登録する scope の変更は、次の認可リクエストから適用し、発行済みのものには及ばない",
+      "reason": "規則は、認可リクエストの開始で登録内容と照合し、除いた後の scope を記録する。コードの交換と UserInfo は、記録した scope を使い、登録内容を読み直さない。このため、登録から scope を減らしても、操作待ちの認可リクエスト、発行済みの認可コードとアクセストークンの scope は変わらない。すぐに権限を取り上げる必要があれば、組み込むアプリケーションが記録を無効にする。",
+      "relates": [
+        "rfc9700/access-token/minimum-privilege"
+      ],
+      "constraints": [
+        "session/start/registered-scope"
+      ],
+      "invariants": []
     },
     {
       "id": "saniwa/scope/standard",
@@ -12285,6 +12406,30 @@
       ]
     },
     {
+      "id": "session/client-document/scopes",
+      "title": "文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない",
+      "kind": "constant",
+      "host": "定数 documentClientScopes",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/scope/client-identity",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/access-token/minimum-privilege",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/scope-by-setting"
+        }
+      ]
+    },
+    {
       "id": "session/client-document/shared-secret-methods",
       "title": "共有の秘密を使う認証の方式は、client_secret_basic、client_secret_post、client_secret_jwt とする",
       "kind": "constant",
@@ -12944,6 +13089,28 @@
           "id": "rfc6749/code/max-lifetime",
           "treatment": "stricter",
           "reason": "RECOMMENDED の上限を、超えれば起動しない上限とする。"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/config/checked-at-start"
+        }
+      ]
+    },
+    {
+      "id": "session/config/document-client-scopes",
+      "title": "文書で登録するクライアントに許可する scope は openid を含む",
+      "kind": "condition",
+      "host": "関数 documentClientScopesAllowed",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/client-document/scope-by-setting"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/openid-required"
         },
         {
           "kind": "decision",
@@ -15239,6 +15406,20 @@
       ]
     },
     {
+      "id": "session/model/registered-scopes-table",
+      "title": "登録する scope の解析を、代表値の対応表に置き換える",
+      "kind": "fnAbstraction",
+      "host": "関数の抽象 parseRegisteredScopes",
+      "applied": false,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/model/oidc-representatives"
+        }
+      ]
+    },
+    {
       "id": "session/model/request-digest-table",
       "title": "認可リクエストごとの Cookie の値のダイジェストを、代表値の対応表に置き換える",
       "kind": "fnAbstraction",
@@ -16527,7 +16708,7 @@
     },
     {
       "id": "session/registration/clients",
-      "title": "クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する",
+      "title": "クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する",
       "kind": "constant",
       "host": "定数 registeredClients",
       "applied": true,
@@ -16567,6 +16748,10 @@
         {
           "kind": "decision",
           "id": "saniwa/client/type-from-authentication"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/limited-by-registration"
         }
       ]
     },
@@ -16821,6 +17006,40 @@
           "kind": "requirement",
           "id": "oidc-dcr/redirect-uris/required",
           "treatment": "asRequired"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/scope-unknown-rejected",
+      "title": "登録する scope に対応しない値があれば、無視せず失敗にする",
+      "kind": "condition",
+      "host": "関数 hasUnsupportedScope",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/registration/scope-values"
+        }
+      ]
+    },
+    {
+      "id": "session/registration/scopes-openid",
+      "title": "登録する scope は openid を含む",
+      "kind": "condition",
+      "host": "関数 registrationFindings",
+      "applied": true,
+      "rule": {
+        "function": "registrationFindings",
+        "member": "ScopesIncludeOpenid",
+        "severity": "violation",
+        "field": "scopes",
+        "gated": false
+      },
+      "basis": [
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/openid-required"
         }
       ]
     },
@@ -17915,6 +18134,39 @@
       ]
     },
     {
+      "id": "session/start/registered-scope",
+      "title": "認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く",
+      "kind": "condition",
+      "host": "関数 startRequest",
+      "applied": true,
+      "rule": null,
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/scope/may-ignore",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/scope/client-identity",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/access-token/minimum-privilege",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/limited-by-registration"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/registration-change"
+        }
+      ]
+    },
+    {
       "id": "session/start/trusted-destination",
       "title": "開始の失敗をリダイレクトで返すのは、宛先が登録済みのクライアントの redirect_uri のときだけである",
       "kind": "condition",
@@ -19005,6 +19257,7 @@
     "clientPresentation",
     "codeDiscardable",
     "codeLifetimeAllowed",
+    "documentClientScopesAllowed",
     "documentReadLimit",
     "documentRegistration",
     "endpointsAllowed",
@@ -19012,6 +19265,7 @@
     "idTokenLifetimeAllowed",
     "isClientIdentifierUrl",
     "issuerAllowed",
+    "parseRegisteredScopes",
     "providerMetadata",
     "readDestination",
     "registeredClientsAllowed",
@@ -19109,6 +19363,14 @@
       "findings": "RegistrationFindings",
       "gate": null,
       "rules": [
+        {
+          "member": "ScopesIncludeOpenid",
+          "constraint": "session/registration/scopes-openid",
+          "title": "登録する scope は openid を含む",
+          "field": "scopes",
+          "severity": "violation",
+          "gated": false
+        },
         {
           "member": "RedirectUrisPresent",
           "constraint": "session/registration/redirect-uris-present",
@@ -20730,6 +20992,35 @@
       ]
     },
     {
+      "id": "session/invariant/scopes-within-registration",
+      "name": "scopesWithinRegistration",
+      "title": "認可リクエスト、認可コード、アクセストークンの scope は、クライアントの登録内容に含まれる",
+      "basis": [
+        {
+          "kind": "requirement",
+          "id": "rfc6749/scope/may-ignore",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc6749/scope/client-identity",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "requirement",
+          "id": "rfc9700/access-token/minimum-privilege",
+          "treatment": "asRequired"
+        },
+        {
+          "kind": "decision",
+          "id": "saniwa/scope/limited-by-registration"
+        }
+      ],
+      "mutants": [
+        "ignoreClientScopes"
+      ]
+    },
+    {
       "id": "session/invariant/select-prompt-honored",
       "name": "selectPromptHonored",
       "title": "prompt=select_account のとき、そのリクエスト内の選択なしにコードを発行しない",
@@ -21618,6 +21909,12 @@
       "invariant": "exchangeBound",
       "invariantId": "session/invariant/exchange-bound",
       "summary": "交換の client_id の一致を照合しない"
+    },
+    {
+      "name": "ignoreClientScopes",
+      "invariant": "scopesWithinRegistration",
+      "invariantId": "session/invariant/scopes-within-registration",
+      "summary": "クライアントの登録内容に無い scope も与える"
     },
     {
       "name": "ignoreClientSecret",

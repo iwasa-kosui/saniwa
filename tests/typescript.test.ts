@@ -488,6 +488,17 @@ describe("設定値の検証", () => {
     });
     expect(start(withUri("https://other.example/callback"))).not.toThrow();
     for (const bad of ["https://other.example/callback#x", "http://other.example/callback"]) expect(start(withUri(bad)), bad).toThrow("設定 registeredClients");
+    const onlyClient = (scopes: session.ClientRegistration["scopes"]) => ({
+      registeredClients: runtime.ValueMap.from([[session.ClientId.from("only"), session.ClientRegistration.of({
+        applicationType: runtime.none(),
+        redirectUris: runtime.ValueSet.of(session.RedirectUri.from("https://only.example/callback")),
+        authentication: session.ClientAuthentication.NoAuthentication,
+        scopes,
+      })]]),
+    });
+    expect(start(onlyClient(runtime.ValueSet.of(session.Scope.Openid)))).not.toThrow();
+    expect(start(onlyClient(runtime.ValueSet.of(session.Scope.Profile)))).toThrow("設定 registeredClients");
+    expect(start({ documentClientScopes: runtime.ValueSet.of(session.Scope.Profile) })).toThrow("設定 documentClientScopes");
   });
 });
 

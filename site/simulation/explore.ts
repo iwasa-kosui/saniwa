@@ -3,7 +3,7 @@ import {
   AccessToken, AccountId, AuthorizationCode, AuthorizationResponseInput, BrowserSecret, CancelActionInput, ChallengeMethodParam, ClientAuthentication,
   ClientCredentials, ClientId, ClientIdMetadataDocuments, ClientRegistration, ClientSecret, CodeVerifier, CompleteActionInput, ConsentActionInput, Context, create, Duration, Endpoints,
   ExchangeActionInput, LoginActionInput, LogoutActionInput, OpSettings, PkceRequirement, PromptParam, RedirectUri, RequestId, RequestObjectUse, RequestSecret,
-  ResponseTypeParam, ScopeParam, ServerUri, SessionState, StartRequestActionInput,
+  ResponseTypeParam, Scope, ScopeParam, ServerUri, SessionState, StartRequestActionInput,
 } from "../../generated/typescript/session.ts";
 import type { Int } from "../../generated/typescript/runtime.ts";
 import type { BrowserId, ExchangeError, Refusal } from "../../generated/typescript/session.ts";
@@ -40,7 +40,7 @@ const otherSecret = ClientSecret.from("s".repeat(43));
 const codeLifetime = Duration.from(60);
 
 const registrationOf = (authentication: ClientAuthentication): ClientRegistration =>
-  ClientRegistration.of({ applicationType: none(), redirectUris: ValueSet.of(redirectUri), authentication });
+  ClientRegistration.of({ applicationType: none(), redirectUris: ValueSet.of(redirectUri), authentication, scopes: ValueSet.of(Scope.Openid) });
 const endpointOf = (path: string): ServerUri => ServerUri.from(`${issuer}/${path}`);
 
 const rules = create(standardExterns, {
@@ -62,6 +62,7 @@ const rules = create(standardExterns, {
     jwks: endpointOf("jwks"),
   }),
   clientIdMetadataDocuments: ClientIdMetadataDocuments.Disabled,
+  documentClientScopes: ValueSet.of(Scope.Openid),
 });
 
 const account = AccountId.from("user");

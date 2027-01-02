@@ -286,6 +286,11 @@ pub enum PromptError {
 }
 
 @derive(Copy, std.Eq, std.Hash, std.Show)
+pub enum RegisteredScopeError {
+    UnknownValue,
+}
+
+@derive(Copy, std.Eq, std.Hash, std.Show)
 pub enum Refusal {
     WrongBrowser,
     NotPending,
@@ -692,6 +697,7 @@ pub struct ClientRegistration {
     pub application_type: Option<ApplicationType>
     pub redirect_uris: Set<RedirectUri>
     pub authentication: ClientAuthentication
+    pub scopes: Set<Scope>
 }
 
 /// session/nonce/format: nonce は1文字以上512文字以下の ASCII の文字列である
@@ -1422,6 +1428,7 @@ pub enum RegistrationRule {
     NativeHttpLoopbackOnly,
     NativeSchemeHasPeriod,
     NativeLocalhostWarned,
+    ScopesIncludeOpenid,
 }
 
 @derive(std.Eq)
@@ -1854,6 +1861,12 @@ pub fn RegistrationRule.definition(rule: RegistrationRule) -> saniwa.RuleDefinit
             field: "redirectUris",
             severity: saniwa.RuleSeverity.Warning,
         },
+        .ScopesIncludeOpenid => saniwa.RuleDefinition {
+            constraint: "session/registration/scopes-openid",
+            title: "登録する scope は openid を含む",
+            field: "scopes",
+            severity: saniwa.RuleSeverity.Violation,
+        },
     }
 }
 
@@ -2051,12 +2064,14 @@ pub struct Config {
     pub id_token_lifetime: Duration
     /// session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
     pub authentication_context: Option<AuthenticationContext>
-    /// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+    /// session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
     pub registered_clients: Map<ClientId, ClientRegistration>
     /// session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
     pub endpoints: Endpoints
     /// session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
     pub client_id_metadata_documents: ClientIdMetadataDocuments
+    /// session/client-document/scopes: 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない
+    pub document_client_scopes: Set<Scope>
 }
 
 /// モデル検査で使う設定。本番では使わない
@@ -2083,6 +2098,13 @@ pub fn Config.model_checking() -> Config {
                     authentication: ClientAuthentication.SecretBasic(SecretDigest {
                         text: "SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ",
                     }),
+                    scopes: saniwa.set_of<Scope>([
+                        Scope.Openid,
+                        Scope.Profile,
+                        Scope.Email,
+                        Scope.Address,
+                        Scope.Phone,
+                    ]),
                 },
             ),
             (
@@ -2095,6 +2117,7 @@ pub fn Config.model_checking() -> Config {
                     authentication: ClientAuthentication.SecretPost(SecretDigest {
                         text: "vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4",
                     }),
+                    scopes: saniwa.set_of<Scope>([Scope.Openid, Scope.Profile]),
                 },
             ),
             (
@@ -2107,6 +2130,13 @@ pub fn Config.model_checking() -> Config {
                         RedirectUri { text: "https://127.0.0.1:8443/callback" },
                     ]),
                     authentication: ClientAuthentication.NoAuthentication,
+                    scopes: saniwa.set_of<Scope>([
+                        Scope.Openid,
+                        Scope.Profile,
+                        Scope.Email,
+                        Scope.Address,
+                        Scope.Phone,
+                    ]),
                 },
             ),
             (
@@ -2117,6 +2147,13 @@ pub fn Config.model_checking() -> Config {
                         RedirectUri { text: "https://127.0.0.1:8443/callback" },
                     ]),
                     authentication: ClientAuthentication.NoAuthentication,
+                    scopes: saniwa.set_of<Scope>([
+                        Scope.Openid,
+                        Scope.Profile,
+                        Scope.Email,
+                        Scope.Address,
+                        Scope.Phone,
+                    ]),
                 },
             ),
         ]),
@@ -2127,6 +2164,7 @@ pub fn Config.model_checking() -> Config {
             jwks: ServerUri { text: "https://op.example/jwks" },
         },
         client_id_metadata_documents: ClientIdMetadataDocuments.Enabled,
+        document_client_scopes: saniwa.set_of<Scope>([Scope.Openid]),
     }
 }
 
@@ -2162,6 +2200,9 @@ pub fn Rules.new<E: Externs>(move externs: E, move config: Config) -> Result<Rul
     }
     if !rules.endpoints_allowed(rules.config.endpoints) {
         return .Err(saniwa.ConfigError { setting: "endpoints" })
+    }
+    if !rules.document_client_scopes_allowed(rules.config.document_client_scopes) {
+        return .Err(saniwa.ConfigError { setting: "documentClientScopes" })
     }
     .Ok(rules)
 }
@@ -2544,12 +2585,20 @@ pub fn Rules.registration_findings<E: Externs>(
     rules.merge_findings(
         RegistrationFindings {
             violations: saniwa.set_union(
-                // session/registration/redirect-uris-present: redirect_uri を1つ以上登録する
-                if saniwa.set_size(registration.redirect_uris) > saniwa.Int.new(0) {
-                    Set.new<RegistrationRule>()
-                } else {
-                    saniwa.set_of<RegistrationRule>([RegistrationRule.RedirectUrisPresent])
-                },
+                saniwa.set_union(
+                    // session/registration/scopes-openid: 登録する scope は openid を含む
+                    if registration.scopes.contains(Scope.Openid) {
+                        Set.new<RegistrationRule>()
+                    } else {
+                        saniwa.set_of<RegistrationRule>([RegistrationRule.ScopesIncludeOpenid])
+                    },
+                    // session/registration/redirect-uris-present: redirect_uri を1つ以上登録する
+                    if saniwa.set_size(registration.redirect_uris) > saniwa.Int.new(0) {
+                        Set.new<RegistrationRule>()
+                    } else {
+                        saniwa.set_of<RegistrationRule>([RegistrationRule.RedirectUrisPresent])
+                    },
+                ),
                 // session/registration/native-public-client: ネイティブクライアントは、認証情報を登録しない
                 if rules.effective_application_type(registration.application_type) != ApplicationType.Native ||
                         registration.authentication == ClientAuthentication.NoAuthentication {
@@ -3038,12 +3087,19 @@ pub fn Rules.document_application_type<E: Externs>(rules: Rules<E>, document: Cl
     }
 }
 
-/// 文書から、公開クライアントの登録内容を作る
+/// 設定で渡す、文書で登録するクライアントの scope が、openid を含むか判定する
+pub fn Rules.document_client_scopes_allowed<E: Externs>(rules: Rules<E>, scopes: Set<Scope>) -> bool {
+    // session/config/document-client-scopes: 文書で登録するクライアントに許可する scope は openid を含む
+    scopes.contains(Scope.Openid)
+}
+
+/// 文書から、公開クライアントの登録内容を作る。scope には、文書の値を使わず documentClientScopes を入れる
 pub fn Rules.registration_of_document<E: Externs>(rules: Rules<E>, document: ClientDocument) -> ClientRegistration {
     ClientRegistration {
         application_type: .Some(rules.document_application_type(document)),
         redirect_uris: document.redirect_uris.clone(),
         authentication: ClientAuthentication.NoAuthentication,
+        scopes: rules.config.document_client_scopes.clone(),
     }
 }
 
@@ -3219,6 +3275,27 @@ pub fn Rules.requested_scopes<E: Externs>(rules: Rules<E>, r#scope: ScopeParam) 
     })
 }
 
+/// scope の空白で区切った値に、対応しない値があるか判定する。空の要素は数えない
+pub fn Rules.has_unsupported_scope<E: Externs>(rules: Rules<E>, raw: ScopeParam) -> bool {
+    let known = saniwa.set_map(SUPPORTED_SCOPES, { supported => rules.scope_token(supported) })
+    // session/registration/scope-unknown-rejected: 登録する scope に対応しない値があれば、無視せず失敗にする
+    saniwa.fold(saniwa.split(raw.as_str().to_owned(), " ", { part => ScopeToken { text: part.clone() } }), false, { move seen: bool, token =>
+        seen || (token.as_str() != "" && !known.contains(token))
+    })
+}
+
+/// クライアントに登録する scope の空白で区切った値を、集合にする。大文字小文字を区別し、対応しない値があれば失敗を返す
+pub fn Rules.parse_registered_scopes<E: Externs>(
+    rules: Rules<E>,
+    raw: ScopeParam,
+) -> Result<Set<Scope>, RegisteredScopeError> {
+    if rules.has_unsupported_scope(raw) {
+        .Err(RegisteredScopeError.UnknownValue)
+    } else {
+        .Ok(rules.requested_scopes(raw))
+    }
+}
+
 /// 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする
 pub fn Rules.granted_scope<E: Externs>(rules: Rules<E>, scopes: Set<Scope>) -> GrantedScope {
     let given = saniwa.set_map(scopes, { r#scope => rules.scope_token(r#scope) })
@@ -3255,8 +3332,12 @@ pub fn Rules.challenge_method_supported<E: Externs>(rules: Rules<E>, params: Sta
     params.code_challenge.is_none() || SUPPORTED_CHALLENGE_METHODS.contains(params.challenge_method)
 }
 
-/// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める
-pub fn Rules.parameter_error<E: Externs>(rules: Rules<E>, params: StartParams) -> Option<RedirectError> {
+/// 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。scopes には、理解する scope のうち、クライアントの登録内容に含まれる値を渡す。エラーをリダイレクトで返すかは startFailureOf が決める
+pub fn Rules.parameter_error<E: Externs>(
+    rules: Rules<E>,
+    params: StartParams,
+    scopes: Set<Scope>,
+) -> Option<RedirectError> {
     // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
     if params.malformed {
         return .Some(RedirectError.InvalidRequest)
@@ -3278,7 +3359,7 @@ pub fn Rules.parameter_error<E: Externs>(rules: Rules<E>, params: StartParams) -
         return .Some(RedirectError.UnsupportedResponseType)
     }
     // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-    if !rules.includes_openid(rules.requested_scopes(params.r#scope)) {
+    if !rules.includes_openid(scopes) {
         return .Some(RedirectError.InvalidScope)
     }
     if rules.challenge_method_supported(params) { .None } else { .Some(RedirectError.InvalidRequest) }
@@ -3804,7 +3885,7 @@ pub fn Rules.start_request<E: Externs>(
                     client: params.client.clone(),
                     source: rules.registration_source_of(params.client),
                     redirect_uri: params.redirect_uri.clone(),
-                    scopes: rules.requested_scopes(params.r#scope),
+                    scopes: Set.new<Scope>(),
                     prompts: Set.new<Prompt>(),
                     max_age: params.max_age,
                     id_token_hint: params.id_token_hint.clone(),
@@ -3826,7 +3907,7 @@ pub fn Rules.start_request<E: Externs>(
                         client: params.client.clone(),
                         source: rules.registration_source_of(params.client),
                         redirect_uri: params.redirect_uri.clone(),
-                        scopes: rules.requested_scopes(params.r#scope),
+                        scopes: Set.new<Scope>(),
                         prompts: Set.new<Prompt>(),
                         max_age: params.max_age,
                         id_token_hint: params.id_token_hint.clone(),
@@ -3841,40 +3922,21 @@ pub fn Rules.start_request<E: Externs>(
                     code: .None,
                 }
             }
-            .None => match rules.parameter_error(params) {
-                .Some(error) => {
-                    // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
-                    Started {
-                        request: AuthRequest {
-                            binding: binding.clone(),
-                            client: params.client.clone(),
-                            source: rules.registration_source_of(params.client),
-                            redirect_uri: params.redirect_uri.clone(),
-                            scopes: rules.requested_scopes(params.r#scope),
-                            prompts: Set.new<Prompt>(),
-                            max_age: params.max_age,
-                            id_token_hint: params.id_token_hint.clone(),
-                            code_challenge: params.code_challenge.clone(),
-                            nonce: params.nonce.clone(),
-                            client_state: params.client_state.clone(),
-                            expires_at: rules.request_expiry_at(now),
-                            state: RequestState.Failed(
-                                rules.start_failure_of(params.client, Failure.Redirected(error)),
-                            ),
-                        },
-                        code: .None,
-                    }
-                }
-                .None => match rules.parse_prompt(params.prompt) {
-                    .Err(_) => {
-                        // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+            .None => {
+                let granted = saniwa.set_filter(rules.requested_scopes(params.r#scope), { requested =>
+                    // session/start/registered-scope: 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く
+                    registration.scopes.contains(requested)
+                })
+                match rules.parameter_error(params, granted) {
+                    .Some(error) => {
+                        // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
                         Started {
                             request: AuthRequest {
                                 binding: binding.clone(),
                                 client: params.client.clone(),
                                 source: rules.registration_source_of(params.client),
                                 redirect_uri: params.redirect_uri.clone(),
-                                scopes: rules.requested_scopes(params.r#scope),
+                                scopes: granted.clone(),
                                 prompts: Set.new<Prompt>(),
                                 max_age: params.max_age,
                                 id_token_hint: params.id_token_hint.clone(),
@@ -3883,25 +3945,23 @@ pub fn Rules.start_request<E: Externs>(
                                 client_state: params.client_state.clone(),
                                 expires_at: rules.request_expiry_at(now),
                                 state: RequestState.Failed(
-                                    rules.start_failure_of(
-                                        params.client,
-                                        Failure.Redirected(RedirectError.InvalidRequest),
-                                    ),
+                                    rules.start_failure_of(params.client, Failure.Redirected(error)),
                                 ),
                             },
                             code: .None,
                         }
                     }
-                    .Ok(prompts) => {
-                        if rules.has_prompt_conflict(prompts) {
-                            return Started {
+                    .None => match rules.parse_prompt(params.prompt) {
+                        .Err(_) => {
+                            // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+                            Started {
                                 request: AuthRequest {
                                     binding: binding.clone(),
                                     client: params.client.clone(),
                                     source: rules.registration_source_of(params.client),
                                     redirect_uri: params.redirect_uri.clone(),
-                                    scopes: rules.requested_scopes(params.r#scope),
-                                    prompts: prompts.clone(),
+                                    scopes: granted.clone(),
+                                    prompts: Set.new<Prompt>(),
                                     max_age: params.max_age,
                                     id_token_hint: params.id_token_hint.clone(),
                                     code_challenge: params.code_challenge.clone(),
@@ -3918,108 +3978,135 @@ pub fn Rules.start_request<E: Externs>(
                                 code: .None,
                             }
                         }
-                        // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
-                        if params.code_challenge.is_none() &&
-                                rules.pkce_required(settings, registration.authentication) {
-                            return Started {
-                                request: AuthRequest {
-                                    binding: binding.clone(),
-                                    client: params.client.clone(),
-                                    source: rules.registration_source_of(params.client),
-                                    redirect_uri: params.redirect_uri.clone(),
-                                    scopes: rules.requested_scopes(params.r#scope),
-                                    prompts: prompts.clone(),
-                                    max_age: params.max_age,
-                                    id_token_hint: params.id_token_hint.clone(),
-                                    code_challenge: params.code_challenge.clone(),
-                                    nonce: params.nonce.clone(),
-                                    client_state: params.client_state.clone(),
-                                    expires_at: rules.request_expiry_at(now),
-                                    state: RequestState.Failed(
-                                        rules.start_failure_of(
-                                            params.client,
-                                            Failure.Redirected(RedirectError.InvalidRequest),
+                        .Ok(prompts) => {
+                            if rules.has_prompt_conflict(prompts) {
+                                return Started {
+                                    request: AuthRequest {
+                                        binding: binding.clone(),
+                                        client: params.client.clone(),
+                                        source: rules.registration_source_of(params.client),
+                                        redirect_uri: params.redirect_uri.clone(),
+                                        scopes: granted.clone(),
+                                        prompts: prompts.clone(),
+                                        max_age: params.max_age,
+                                        id_token_hint: params.id_token_hint.clone(),
+                                        code_challenge: params.code_challenge.clone(),
+                                        nonce: params.nonce.clone(),
+                                        client_state: params.client_state.clone(),
+                                        expires_at: rules.request_expiry_at(now),
+                                        state: RequestState.Failed(
+                                            rules.start_failure_of(
+                                                params.client,
+                                                Failure.Redirected(RedirectError.InvalidRequest),
+                                            ),
                                         ),
-                                    ),
+                                    },
+                                    code: .None,
+                                }
+                            }
+                            // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+                            if params.code_challenge.is_none() &&
+                                    rules.pkce_required(settings, registration.authentication) {
+                                return Started {
+                                    request: AuthRequest {
+                                        binding: binding.clone(),
+                                        client: params.client.clone(),
+                                        source: rules.registration_source_of(params.client),
+                                        redirect_uri: params.redirect_uri.clone(),
+                                        scopes: granted.clone(),
+                                        prompts: prompts.clone(),
+                                        max_age: params.max_age,
+                                        id_token_hint: params.id_token_hint.clone(),
+                                        code_challenge: params.code_challenge.clone(),
+                                        nonce: params.nonce.clone(),
+                                        client_state: params.client_state.clone(),
+                                        expires_at: rules.request_expiry_at(now),
+                                        state: RequestState.Failed(
+                                            rules.start_failure_of(
+                                                params.client,
+                                                Failure.Redirected(RedirectError.InvalidRequest),
+                                            ),
+                                        ),
+                                    },
+                                    code: .None,
+                                }
+                            }
+                            let base = AuthRequest {
+                                binding: binding.clone(),
+                                client: params.client.clone(),
+                                source: rules.registration_source_of(params.client),
+                                redirect_uri: params.redirect_uri.clone(),
+                                scopes: granted.clone(),
+                                prompts: prompts.clone(),
+                                max_age: params.max_age,
+                                id_token_hint: params.id_token_hint.clone(),
+                                code_challenge: params.code_challenge.clone(),
+                                nonce: params.nonce.clone(),
+                                client_state: params.client_state.clone(),
+                                expires_at: rules.request_expiry_at(now),
+                                state: RequestState.Pending(INITIAL_PENDING.clone()),
+                            }
+                            // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+                            match rules.authorize(base, INITIAL_PENDING, ctx, now) {
+                                .Waiting(pending) => Started {
+                                    request: AuthRequest {
+                                        binding: base.binding.clone(),
+                                        client: base.client.clone(),
+                                        source: base.source,
+                                        redirect_uri: base.redirect_uri.clone(),
+                                        scopes: base.scopes.clone(),
+                                        prompts: base.prompts.clone(),
+                                        max_age: base.max_age,
+                                        id_token_hint: base.id_token_hint.clone(),
+                                        code_challenge: base.code_challenge.clone(),
+                                        nonce: base.nonce.clone(),
+                                        client_state: base.client_state.clone(),
+                                        expires_at: base.expires_at,
+                                        state: RequestState.Pending(pending.clone()),
+                                    },
+                                    code: .None,
                                 },
-                                code: .None,
+                                .Granted(code) => Started {
+                                    request: AuthRequest {
+                                        binding: base.binding.clone(),
+                                        client: base.client.clone(),
+                                        source: base.source,
+                                        redirect_uri: base.redirect_uri.clone(),
+                                        scopes: base.scopes.clone(),
+                                        prompts: base.prompts.clone(),
+                                        max_age: base.max_age,
+                                        id_token_hint: base.id_token_hint.clone(),
+                                        code_challenge: base.code_challenge.clone(),
+                                        nonce: base.nonce.clone(),
+                                        client_state: base.client_state.clone(),
+                                        expires_at: base.expires_at,
+                                        state: RequestState.Issued(code_id.clone()),
+                                    },
+                                    code: .Some(code.clone()),
+                                },
+                                .Rejected(failure) => Started {
+                                    request: AuthRequest {
+                                        binding: base.binding.clone(),
+                                        client: base.client.clone(),
+                                        source: base.source,
+                                        redirect_uri: base.redirect_uri.clone(),
+                                        scopes: base.scopes.clone(),
+                                        prompts: base.prompts.clone(),
+                                        max_age: base.max_age,
+                                        id_token_hint: base.id_token_hint.clone(),
+                                        code_challenge: base.code_challenge.clone(),
+                                        nonce: base.nonce.clone(),
+                                        client_state: base.client_state.clone(),
+                                        expires_at: base.expires_at,
+                                        state: RequestState.Failed(rules.start_failure_of(params.client, failure)),
+                                    },
+                                    code: .None,
+                                },
                             }
                         }
-                        let base = AuthRequest {
-                            binding: binding.clone(),
-                            client: params.client.clone(),
-                            source: rules.registration_source_of(params.client),
-                            redirect_uri: params.redirect_uri.clone(),
-                            scopes: rules.requested_scopes(params.r#scope),
-                            prompts: prompts.clone(),
-                            max_age: params.max_age,
-                            id_token_hint: params.id_token_hint.clone(),
-                            code_challenge: params.code_challenge.clone(),
-                            nonce: params.nonce.clone(),
-                            client_state: params.client_state.clone(),
-                            expires_at: rules.request_expiry_at(now),
-                            state: RequestState.Pending(INITIAL_PENDING.clone()),
-                        }
-                        // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
-                        match rules.authorize(base, INITIAL_PENDING, ctx, now) {
-                            .Waiting(pending) => Started {
-                                request: AuthRequest {
-                                    binding: base.binding.clone(),
-                                    client: base.client.clone(),
-                                    source: base.source,
-                                    redirect_uri: base.redirect_uri.clone(),
-                                    scopes: base.scopes.clone(),
-                                    prompts: base.prompts.clone(),
-                                    max_age: base.max_age,
-                                    id_token_hint: base.id_token_hint.clone(),
-                                    code_challenge: base.code_challenge.clone(),
-                                    nonce: base.nonce.clone(),
-                                    client_state: base.client_state.clone(),
-                                    expires_at: base.expires_at,
-                                    state: RequestState.Pending(pending.clone()),
-                                },
-                                code: .None,
-                            },
-                            .Granted(code) => Started {
-                                request: AuthRequest {
-                                    binding: base.binding.clone(),
-                                    client: base.client.clone(),
-                                    source: base.source,
-                                    redirect_uri: base.redirect_uri.clone(),
-                                    scopes: base.scopes.clone(),
-                                    prompts: base.prompts.clone(),
-                                    max_age: base.max_age,
-                                    id_token_hint: base.id_token_hint.clone(),
-                                    code_challenge: base.code_challenge.clone(),
-                                    nonce: base.nonce.clone(),
-                                    client_state: base.client_state.clone(),
-                                    expires_at: base.expires_at,
-                                    state: RequestState.Issued(code_id.clone()),
-                                },
-                                code: .Some(code.clone()),
-                            },
-                            .Rejected(failure) => Started {
-                                request: AuthRequest {
-                                    binding: base.binding.clone(),
-                                    client: base.client.clone(),
-                                    source: base.source,
-                                    redirect_uri: base.redirect_uri.clone(),
-                                    scopes: base.scopes.clone(),
-                                    prompts: base.prompts.clone(),
-                                    max_age: base.max_age,
-                                    id_token_hint: base.id_token_hint.clone(),
-                                    code_challenge: base.code_challenge.clone(),
-                                    nonce: base.nonce.clone(),
-                                    client_state: base.client_state.clone(),
-                                    expires_at: base.expires_at,
-                                    state: RequestState.Failed(rules.start_failure_of(params.client, failure)),
-                                },
-                                code: .None,
-                            },
-                        }
-                    }
-                },
-            },
+                    },
+                }
+            }
         },
     }
 }

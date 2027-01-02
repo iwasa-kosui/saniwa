@@ -61,6 +61,9 @@ import {
   reachForeignReplayKept,
   reachReplayRevoked,
   reachSelectAccount,
+  reachUnregisteredScopeDropped,
+  reachScopeWithoutOpenidRejected,
+  scopesWithinRegistration,
   reachSelectLogin,
   reachSelectLoginConsent,
   reachTwoRequests,
@@ -1032,6 +1035,26 @@ export const scopeConsent = defineScope({
   excluded: ["アカウントとクライアントは1個とする。利用者のブラウザは1個を想定し、ログインで値を替えるため、ブラウザの識別子は3個を選ぶ。使った値は移し先にしないため、1回の実行で探索するログインと新規登録は、合わせて2回までである。古い値で操作する場合も含む。時刻は進めない。一部の scope だけに同意する操作は無い"],
 });
 
+export const clientScopes = defineScope({
+  name: "clientScopes",
+  summary: "クライアントの登録内容による scope の制限。openid と profile だけを登録したクライアントが、登録内容に無い email を含む scope と、openid を含まない scope も求める",
+  values: valuesOf({
+    ...base,
+    clients: ["c2"],
+    uris: ["uri_callback_slash"],
+    credentials: [["post", "secret_2"]],
+    scopes: ["openid", "openid profile", "openid email", "profile"],
+    scenarios: [1],
+  }),
+  actions: [startRequestAction, consentAction, completeAction, exchangeAction],
+  invariants: [scopesWithinRegistration, consentRequired, tokenEndpointResponses],
+  reaches: [reachUnregisteredScopeDropped, reachScopeWithoutOpenidRejected],
+  mutants: ["ignoreClientScopes"],
+  excluded: [
+    "アカウント、ブラウザ、クライアント、リクエスト、コード、トークンは1個とする。時刻は進めない。openid が残らない要求は profile だけを選ぶ。登録内容の変更は扱わない。登録した全クライアントの scope が openid を含むことは、定数だけを読むためモデル検査では確認せず、単体テストで確認する",
+  ],
+});
+
 export const stolenCode = defineScope({
   name: "stolenCode",
   summary:
@@ -1259,6 +1282,6 @@ export const scopes = [
   promptNone, promptLogin, promptLoginHint, promptConsent, promptSelectAccount, promptCreate, promptAbsent, promptCombination,
   maxAge, maxAgeTabs, idTokenHint, maxAgeHint, concurrentRequests, foreignBrowser, foreignBrowserHint, exchangeBinding, exchangeReplay, invalidRequest,
   redirectUriMatch, redirectUriExchange, clientAuthentication, pkceSettings, idToken, authenticationContext, requestParameters, authorizationResponses, authorizationScreens, requestExpiry, requestCookies, tokenResponses,
-  accessTokenUse, scopeConsent, stolenCode, codeInjection, clientDocument, clientDocumentExchange, tabsSharingCookie, tabsWithoutCookie, tabsControl,
+  accessTokenUse, scopeConsent, clientScopes, stolenCode, codeInjection, clientDocument, clientDocumentExchange, tabsSharingCookie, tabsWithoutCookie, tabsControl,
   plantedCookie, cookieWithoutPlanting, plantedRequest, plantedRequestBesideOwn,
 ] as const;

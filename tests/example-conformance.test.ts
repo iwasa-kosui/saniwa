@@ -21,7 +21,7 @@ import { createCertificate } from "../examples/typescript-op/server/certificate.
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
 import { int, none, ValueSet } from "../generated/typescript/runtime.ts";
-import { AccountId, ClientAuthentication, ClientRegistration } from "../generated/typescript/session.ts";
+import { AccountId, ClientAuthentication, ClientRegistration, Scope } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import { createVisitor } from "./support/example-demo.ts";
 import { formBody, jsonOf, loopback, textIn } from "./support/example-op.ts";
@@ -88,6 +88,7 @@ const registered = ({ id, secret }: ClientCredentials, authenticationOf: typeof 
   name: ClientName.from("client"),
   registration: ClientRegistration.of({
     applicationType: none(), redirectUris: ValueSet.of(redirectUri), authentication: authenticationOf(standardExterns.digestClientSecret(secret)),
+    scopes: ValueSet.of(Scope.Openid),
   }),
 });
 

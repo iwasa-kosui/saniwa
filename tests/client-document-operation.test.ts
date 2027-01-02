@@ -5,7 +5,7 @@ import { standardExterns } from "../generated/typescript/standard.ts";
 import { documentSampleNames } from "../models/session/client-document-samples.ts";
 import { sessionModule } from "../models/session/index.ts";
 import { mutants } from "../models/session/mutants.ts";
-import { ApplicationType, ClientAuthentication, ClientId, ClientIdMetadataDocuments, ClientRegistration, RedirectUri } from "../models/session/types.ts";
+import { ApplicationType, ClientAuthentication, ClientId, ClientIdMetadataDocuments, ClientRegistration, RedirectUri, Scope } from "../models/session/types.ts";
 import { mapLit, none as noValue, setLit } from "../src/dsl/core.ts";
 import { evaluateFn, key, referenceExterns } from "../src/eval/eval.ts";
 import type { Value } from "../src/eval/eval.ts";
@@ -92,7 +92,7 @@ describe("URL の client_id を登録したクライアント", () => {
   const own = session.RedirectUri.from(callback);
   const attackers = session.RedirectUri.from(attackerCallback);
   const registration = session.ClientRegistration.of({
-    applicationType: runtime.none(), redirectUris: runtime.ValueSet.of(own), authentication: session.ClientAuthentication.NoAuthentication,
+    applicationType: runtime.none(), redirectUris: runtime.ValueSet.of(own), authentication: session.ClientAuthentication.NoAuthentication, scopes: runtime.ValueSet.of(session.Scope.Openid),
   });
   const rules = session.create(standardExterns, { ...session.modelConfig, registeredClients: runtime.ValueMap.from([[url, registration]]) });
   const published = (clientId: session.ClientId): runtime.Option<session.DocumentResponse> =>
@@ -117,6 +117,12 @@ describe("文書で登録するクライアントの開始", () => {
   it("PKCE の設定によらず、code_challenge を必須とする", () => {
     for (const pkce of ["PublicClients", "AllClients"]) expect(stateAfter(enabled, { codeChallenge: none }, pkce), pkce).toBe(notRedirected("UntrustedDestination"));
     expect(stateAfter(enabled, { clientId: "c1", document: none, codeChallenge: none })).toBe(redirected("InvalidRequest"));
+  });
+
+  it("許可していない scope は、除いて認可を始める", () => {
+    const scopesOf = (m: Module): string => key(field(startedIn(m, documentOf(client, callback), contextWith(false), "", callback, "openid profile email"), "scopes"));
+    expect(scopesOf(enabled)).toBe(key(set(tag("Openid"))));
+    expect(scopesOf(withConst(enabled, "documentClientScopes", setLit(Scope, Scope.of("Openid"), Scope.of("Profile")).expr))).toBe(key(set(tag("Openid"), tag("Profile"))));
   });
 
   it("文書に無い redirect_uri は、文書を受け入れても拒否する", () => {
@@ -186,13 +192,14 @@ describe("登録の内容が変わる前に発行したコード", () => {
     registeredClients: runtime.ValueMap.from([[url, session.ClientRegistration.of({
       applicationType: runtime.none(), redirectUris: runtime.ValueSet.of(uri),
       authentication: session.ClientAuthentication.SecretBasic(session.SecretDigest.from("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
+      scopes: runtime.ValueSet.of(session.Scope.Openid),
     })]]),
   });
   const deregisteredRules = session.create(standardExterns, { ...session.modelConfig, registeredClients: runtime.ValueMap.from<session.ClientId, session.ClientRegistration>([]) });
   const publicRules = session.create(standardExterns, {
     ...session.modelConfig,
     registeredClients: runtime.ValueMap.from([[url, session.ClientRegistration.of({
-      applicationType: runtime.none(), redirectUris: runtime.ValueSet.of(uri), authentication: session.ClientAuthentication.NoAuthentication,
+      applicationType: runtime.none(), redirectUris: runtime.ValueSet.of(uri), authentication: session.ClientAuthentication.NoAuthentication, scopes: runtime.ValueSet.of(session.Scope.Openid),
     })]]),
   });
   const published: runtime.Option<session.DocumentResponse> = runtime.some(session.DocumentResponse.of({
@@ -279,7 +286,10 @@ const registrationsOf = (m: Module, entries: readonly (readonly [string, string]
     ...table,
     entries: entries.map(([clientId, uri]) => ({
       key: { kind: "strLit", type: id.type, value: clientId },
-      value: ClientRegistration.make({ applicationType: noValue(ApplicationType), redirectUris: setLit(RedirectUri, RedirectUri.lit(uri)), authentication: ClientAuthentication.of("NoAuthentication") }).expr,
+      value: ClientRegistration.make({
+        applicationType: noValue(ApplicationType), redirectUris: setLit(RedirectUri, RedirectUri.lit(uri)), authentication: ClientAuthentication.of("NoAuthentication"),
+        scopes: setLit(Scope, Scope.of("Openid")),
+      }).expr,
     })),
   });
 };
@@ -288,10 +298,10 @@ const sameSourceConsent = (clientId: string, source: "Preregistered" | "Document
 const contextWith = (loggedIn: boolean, ...consents: readonly Value[]): Value =>
   record({ accounts: set("a1"), session: { kind: "map", entries: loggedIn ? [["a1", 0]] : [] }, consents: set(...consents) });
 
-const startedIn = (m: Module, document: Value, context: Value, prompt = "", redirectUri = callback): Value => {
+const startedIn = (m: Module, document: Value, context: Value, prompt = "", redirectUri = callback, scope = "openid"): Value => {
   const params = record({
     browser: "b1", client, redirectUri, prompt, maxAge: none, idTokenHint: none, codeChallenge: some(challenge), challengeMethod: "S256", nonce: none, clientState: none,
-    responseType: "code", scope: "openid", requestObject: tag("Absent"), malformed: false, document,
+    responseType: "code", scope, requestObject: tag("Absent"), malformed: false, document,
   });
   return field(run(m, "startRequest", params, context, 0, "k1", "h1", record({ pkce: tag("AllClients") })), "request");
 };

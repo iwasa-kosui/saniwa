@@ -9,7 +9,7 @@ import { isAddressHost, isHttpLoopbackUri, isLocalhostName, loopbackHosts, parse
 import * as rq from "./requirements.ts";
 import {
   ApplicationType, ClientAuthentication, ClientDocument, ClientId, ClientIdMetadataDocuments, ClientPresentation, ClientRegistration, DocumentAuthMethod, DocumentCredential, DocumentFailure, DocumentGrantType, DocumentResponse, DocumentResponseType, PathSegment, RedirectUri,
-  UriError, UriFragment, UriParts, UriPath, UriQuery, UriScheme, UriUserinfo,
+  Scope, UriError, UriFragment, UriParts, UriPath, UriQuery, UriScheme, UriUserinfo,
 } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
@@ -716,8 +716,29 @@ export const documentApplicationType = fn1(
     }),
 );
 
+export const documentClientScopes = constant("documentClientScopes", setOf(Scope), setLit(Scope, Scope.of("Openid")), {
+  id: "session/client-document/scopes",
+  title: "文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない",
+  basis: [applies(rq.rfcScopeByClient), applies(rq.rfc9700MinimumPrivilege), byDecision(dec.documentScopeBySetting)],
+});
+
+export const documentClientScopesAllowed = fn1(
+  spec("documentClientScopesAllowed", "設定で渡す、文書で登録するクライアントの scope が、openid を含むか判定する"),
+  param("scopes", setOf(Scope)),
+  boolT,
+  (scopes) =>
+    constraint(
+      {
+        id: "session/config/document-client-scopes",
+        title: "文書で登録するクライアントに許可する scope は openid を含む",
+        basis: [byDecision(dec.documentScopeBySetting), byDecision(dec.openidOnly), byDecision(dec.configChecked)],
+      },
+      scopes.contains(Scope.of("Openid")),
+    ),
+);
+
 export const registrationOfDocument = fn1(
-  spec("registrationOfDocument", "文書から、公開クライアントの登録内容を作る"),
+  spec("registrationOfDocument", "文書から、公開クライアントの登録内容を作る。scope には、文書の値を使わず documentClientScopes を入れる"),
   param("document", ClientDocument),
   ClientRegistration,
   (document) =>
@@ -725,6 +746,7 @@ export const registrationOfDocument = fn1(
       applicationType: some(documentApplicationType.call(document)),
       redirectUris: document.get("redirectUris"),
       authentication: ClientAuthentication.of("NoAuthentication"),
+      scopes: documentClientScopes,
     }),
 );
 
@@ -773,7 +795,7 @@ export const documentRegistration = fn2(
     ),
 );
 
-export const clientDocumentConsts = [clientIdMetadataDocuments, maxDocumentBytes, sharedSecretMethods, documentGrantTypes, documentResponseTypes] as const;
+export const clientDocumentConsts = [clientIdMetadataDocuments, maxDocumentBytes, sharedSecretMethods, documentGrantTypes, documentResponseTypes, documentClientScopes] as const;
 
 export const clientDocumentFns = [
   parseClientIdentifier,
@@ -803,6 +825,7 @@ export const clientDocumentFns = [
   documentAddressFailure,
   documentFailureOf,
   documentApplicationType,
+  documentClientScopesAllowed,
   registrationOfDocument,
   acceptedRegistration,
   documentRegistration,

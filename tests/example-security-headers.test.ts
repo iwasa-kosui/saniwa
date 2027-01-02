@@ -23,7 +23,7 @@ import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import type { Store } from "../examples/typescript-op/store/memory.ts";
 import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
 import { int, none, ValueSet } from "../generated/typescript/runtime.ts";
-import { ClientAuthentication, ClientId, ClientRegistration, OpSettings, PkceRequirement, RedirectUri, ServerUri } from "../generated/typescript/session.ts";
+import { ClientAuthentication, ClientId, ClientRegistration, OpSettings, PkceRequirement, RedirectUri, Scope, ServerUri } from "../generated/typescript/session.ts";
 import {
   authorizeWithLogin, callback, codeOf, createAuthorization, createBrowser, exchange, formBody, issuer, jsonOf, loopback, password, textIn,
 } from "./support/example-op.ts";
@@ -35,6 +35,7 @@ const client: RegisteredClient = {
   name: ClientName.from("public"),
   registration: ClientRegistration.of({
     applicationType: none(), redirectUris: ValueSet.of(RedirectUri.from(callback)), authentication: ClientAuthentication.NoAuthentication,
+    scopes: ValueSet.of(Scope.Openid, Scope.Profile),
   }),
 };
 

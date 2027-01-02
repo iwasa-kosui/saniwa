@@ -25,8 +25,31 @@ export const fuzzyScopeParams: readonly (readonly [string, readonly Member[]])[]
   ['openid "email" profile', ["Openid", "Profile"]],
 ];
 
+const record = (fields: Readonly<Record<string, Value>>): Value => ({ kind: "record", fields });
+const tag = (name: string, payload?: Value): Value => (payload === undefined ? { kind: "variant", tag: name } : { kind: "variant", tag: name, payload });
+const none = tag("None");
+
+const unregisteredScopeStart: Case = {
+  fn: "startRequest",
+  args: [
+    record({
+      browser: "b1", client: "c2", redirectUri: "https://client.example/callback/", prompt: "", maxAge: none, idTokenHint: none,
+      codeChallenge: tag("Some", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), challengeMethod: "S256", nonce: none, clientState: none,
+      responseType: "code", scope: "openid profile email", requestObject: tag("Absent"), malformed: false, document: none,
+    }),
+    record({ accounts: { kind: "set", items: [] }, session: { kind: "map", entries: [] }, consents: { kind: "set", items: [] } }),
+    0,
+    "k1",
+    "h1",
+    record({ pkce: tag("AllClients") }),
+  ],
+};
+
 export const oauthScopeCases: readonly Case[] = [
+  unregisteredScopeStart,
   ...scopeSubsets.map(({ scopes }): Case => ({ fn: "grantedScope", args: [scopes] })),
   ...scopeSubsets.map(({ value }): Case => ({ fn: "requestedScopes", args: [value] })),
   ...fuzzyScopeParams.map(([scope]): Case => ({ fn: "requestedScopes", args: [scope] })),
+  ...scopeSubsets.map(({ value }): Case => ({ fn: "parseRegisteredScopes", args: [value] })),
+  ...fuzzyScopeParams.map(([scope]): Case => ({ fn: "parseRegisteredScopes", args: [scope] })),
 ];

@@ -18,9 +18,10 @@ import saniwa.runtime.ValueSet;
  * @param issuer session/config/issuer-value: 発行者の識別子を、配備ごとに1つ決める
  * @param idTokenLifetime session/id-token/lifetime: ID Token の有効期間を1時間とする
  * @param authenticationContext session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める
- * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+ * @param registeredClients session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
  * @param endpoints session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める
  * @param clientIdMetadataDocuments session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める
+ * @param documentClientScopes session/client-document/scopes: 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない
  */
 public record Config(
   Duration codeLifetime,
@@ -32,7 +33,8 @@ public record Config(
   Option<AuthenticationContext> authenticationContext,
   ValueMap<ClientId, ClientRegistration> registeredClients,
   Endpoints endpoints,
-  ClientIdMetadataDocuments clientIdMetadataDocuments
+  ClientIdMetadataDocuments clientIdMetadataDocuments,
+  ValueSet<Scope> documentClientScopes
 ) {
   public Config {
     Objects.requireNonNull(codeLifetime, "codeLifetime");
@@ -45,6 +47,7 @@ public record Config(
     Objects.requireNonNull(registeredClients, "registeredClients");
     Objects.requireNonNull(endpoints, "endpoints");
     Objects.requireNonNull(clientIdMetadataDocuments, "clientIdMetadataDocuments");
+    Objects.requireNonNull(documentClientScopes, "documentClientScopes");
   }
 
   /** モデル検査で使う設定。本番では使わない */
@@ -63,7 +66,8 @@ public record Config(
           new ClientRegistration(
             Option.none(),
             ValueSet.of(RedirectUri.of("https://client.example/callback")),
-            new ClientAuthentication.SecretBasic(SecretDigest.of("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ"))
+            new ClientAuthentication.SecretBasic(SecretDigest.of("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ")),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE, Scope.EMAIL, Scope.ADDRESS, Scope.PHONE)
           )
         ),
         Map.entry(
@@ -71,7 +75,8 @@ public record Config(
           new ClientRegistration(
             Option.some(ApplicationType.WEB),
             ValueSet.of(RedirectUri.of("https://client.example/callback/")),
-            new ClientAuthentication.SecretPost(SecretDigest.of("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4"))
+            new ClientAuthentication.SecretPost(SecretDigest.of("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4")),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE)
           )
         ),
         Map.entry(
@@ -83,7 +88,8 @@ public record Config(
               RedirectUri.of("http://127.0.0.1:8080/callback"),
               RedirectUri.of("https://127.0.0.1:8443/callback")
             ),
-            new ClientAuthentication.NoAuthentication()
+            new ClientAuthentication.NoAuthentication(),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE, Scope.EMAIL, Scope.ADDRESS, Scope.PHONE)
           )
         ),
         Map.entry(
@@ -91,7 +97,8 @@ public record Config(
           new ClientRegistration(
             Option.some(ApplicationType.WEB),
             ValueSet.of(RedirectUri.of("https://127.0.0.1:8443/callback")),
-            new ClientAuthentication.NoAuthentication()
+            new ClientAuthentication.NoAuthentication(),
+            ValueSet.of(Scope.OPENID, Scope.PROFILE, Scope.EMAIL, Scope.ADDRESS, Scope.PHONE)
           )
         )
       ),
@@ -101,7 +108,8 @@ public record Config(
         ServerUri.of("https://op.example/userinfo"),
         ServerUri.of("https://op.example/jwks")
       ),
-      ClientIdMetadataDocuments.ENABLED
+      ClientIdMetadataDocuments.ENABLED,
+      ValueSet.of(Scope.OPENID)
     );
   }
 }

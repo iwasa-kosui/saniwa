@@ -1,8 +1,8 @@
 # session: 規格の要求と制約の対応
 
 - 形式: saniwa-trace/3
-- ハッシュ: sha256:e0d7be9178d80b2fdd9829c307396673418f95e8ede0027ab5f2896afeb8c45f
-- 要求 316 件、設計判断 144 件、制約 419 件、不変条件 67 件、変異 149 件
+- ハッシュ: sha256:5c1d7b9fc4175fa20abaa5b5d06fec9a21110dbd999765f169109a99d88a14ae
+- 要求 318 件、設計判断 148 件、制約 425 件、不変条件 68 件、変異 150 件
 - 引用は、原文を取得して照合した結果を quoteVerified に記録している
 
 ## 要求
@@ -3352,7 +3352,7 @@
 - 節: 3.1.2.2 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1.2.2
 - 引用: The authorization server MUST require the following clients to register their redirection endpoint (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求より厳しくする。理由: 登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する [定数、定数 registeredClients]。要求より厳しくする。理由: 登録を求める対象を公開クライアントなどに絞らず、すべてのクライアントに redirect_uri の登録を求める。
 - 確認する不変条件:
   - session/invariant/invalid-destination-not-redirected client_id か redirect_uri が不正なリクエストは、リダイレクトを伴わない失敗になる。文書で登録するクライアントは、別の不変条件が扱う [invalidDestinationNotRedirected]。要求より厳しくする。理由: 登録を求める対象をすべてのクライアントにする。
 - 検出する変異:
@@ -3467,6 +3467,35 @@
   - acceptPlain: code_challenge_method が plain か無くても、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
   - acceptUnknownResponseType: code 以外の response_type を受け付ける (不変条件 unsupportedParametersRejected)
   - ignoreRequestObject: request パラメーターを無視して、リクエストを受け付ける (不変条件 unsupportedParametersRejected)
+
+#### rfc6749/scope/client-identity: 要求された scope の扱いを決めるときに、クライアントの身元を考慮する
+
+- 強さ: SHOULD (推奨)
+- 主体: OP
+- 条件: アクセストークンを発行するとき
+- 節: 10.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-10.3
+- 引用: The authorization server SHOULD take the client identity into account when choosing how to honor the requested scope and MAY issue an access token with less rights than requested. (原文を取得して照合した)
+- 適用する制約:
+  - session/client-document/scopes 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない [定数、定数 documentClientScopes]。要求どおりに適用する
+  - session/start/registered-scope 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く [条件、関数 startRequest]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/scopes-within-registration 認可リクエスト、認可コード、アクセストークンの scope は、クライアントの登録内容に含まれる [scopesWithinRegistration]。要求どおりに適用する
+- 検出する変異:
+  - ignoreClientScopes: クライアントの登録内容に無い scope も与える (不変条件 scopesWithinRegistration)
+
+#### rfc6749/scope/may-ignore: 認可サーバーの方針に基づいて、要求された scope の一部か全部を無視してよい
+
+- 強さ: MAY (任意)
+- 主体: OP
+- 条件: クライアントが scope を要求するとき
+- 節: 3.3 https://www.rfc-editor.org/rfc/rfc6749.html#section-3.3
+- 引用: The authorization server MAY fully or partially ignore the scope requested by the client, based on the authorization server policy or the resource owner's instructions. (原文を取得して照合した)
+- 適用する制約:
+  - session/start/registered-scope 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く [条件、関数 startRequest]。要求どおりに適用する
+- 確認する不変条件:
+  - session/invariant/scopes-within-registration 認可リクエスト、認可コード、アクセストークンの scope は、クライアントの登録内容に含まれる [scopesWithinRegistration]。要求どおりに適用する
+- 検出する変異:
+  - ignoreClientScopes: クライアントの登録内容に無い scope も与える (不変条件 scopesWithinRegistration)
 
 #### rfc6749/token-endpoint/client-authenticate: 機密クライアントなどはトークンエンドポイントで認証する
 
@@ -4358,7 +4387,7 @@
 - 節: 7.2 https://www.rfc-editor.org/rfc/rfc8252.html#section-7.2
 - 引用: it is REQUIRED in Section 8.4 that the client type be recorded during client registration (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: 登録内容に application_type を記録することだけを扱う。
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: 登録内容に application_type を記録することだけを扱う。
 - 確認する不変条件:
   - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
 - 検出する変異:
@@ -4482,7 +4511,7 @@
 - 節: 8.4 https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4
 - 引用: they MUST be registered with the authorization server as such (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は、認証情報の登録を拒否する規則が扱う。
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する [定数、定数 registeredClients]。要求の一部だけを適用する。理由: ネイティブクライアントの登録内容に application_type の native を記録することだけを扱う。公開クライアントへの分類は、認証情報の登録を拒否する規則が扱う。
   - session/registration/native-public-client ネイティブクライアントは、認証情報を登録しない [条件、関数 registrationFindings]。要求より厳しくする。理由: インスタンスごとの秘密を払い出す場合の例外を設けず、すべてのネイティブクライアントを公開クライアントに限る。
 - 確認する不変条件:
   - なし
@@ -4571,7 +4600,7 @@
 - 節: 8.4 https://www.rfc-editor.org/rfc/rfc8252.html#section-8.4
 - 引用: Authorization servers MUST record the client type in the client registration details (原文を取得して照合した)
 - 適用する制約:
-  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する [定数、定数 registeredClients]。要求どおりに適用する
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する [定数、定数 registeredClients]。要求どおりに適用する
 - 確認する不変条件:
   - session/invariant/redirect-uri-allowed 発行したコードの redirect_uri は、クライアントの登録済みの redirect_uri のどれかと、部品がすべて一致する。ポートの違いは、ネイティブクライアントの http のループバックだけが許される [redirectUriAllowed]。要求の一部だけを適用する。理由: 登録した application_type を使って照合の結果を判定することだけを扱う。
 - 検出する変異:
@@ -4830,14 +4859,18 @@
 - 節: 2.3 https://www.rfc-editor.org/rfc/rfc9700.html#section-2.3
 - 引用: The privileges associated with an access token SHOULD be restricted to the minimum required for the particular application or use case. (原文を取得して照合した)
 - 適用する制約:
+  - session/client-document/scopes 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない [定数、定数 documentClientScopes]。要求どおりに適用する
+  - session/start/registered-scope 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く [条件、関数 startRequest]。要求どおりに適用する
   - session/user-info/released-by-address address の scope があるときだけ、対応するクレームを返す [条件、関数 releasedClaims]。要求より厳しくする。理由: SHOULD を例外なく適用し、求められていない範囲のクレームを返さない。
   - session/user-info/released-by-email email の scope があるときだけ、対応するクレームを返す [条件、関数 releasedClaims]。要求より厳しくする。理由: SHOULD を例外なく適用し、求められていない範囲のクレームを返さない。
   - session/user-info/released-by-phone phone の scope があるときだけ、対応するクレームを返す [条件、関数 releasedClaims]。要求より厳しくする。理由: SHOULD を例外なく適用し、求められていない範囲のクレームを返さない。
   - session/user-info/released-by-profile profile の scope があるときだけ、対応するクレームを返す [条件、関数 releasedClaims]。要求より厳しくする。理由: SHOULD を例外なく適用し、求められていない範囲のクレームを返さない。
 - 確認する不変条件:
   - session/invariant/disclosure-limited UserInfo が利用者の情報を返すのは、発行してから有効期間が過ぎておらず、失効もしていないアクセストークンに対してだけである。返すのは、コードを発行した利用者の、認可リクエストが求めて利用者が同意した scope のクレームだけである。誰がトークンを持っているかによらない [disclosureLimited]。要求どおりに適用する
+  - session/invariant/scopes-within-registration 認可リクエスト、認可コード、アクセストークンの scope は、クライアントの登録内容に含まれる [scopesWithinRegistration]。要求どおりに適用する
 - 検出する変異:
   - grantUnrequestedScopes: 求められた scope によらず、対応するすべての scope を与える (不変条件 disclosureLimited)
+  - ignoreClientScopes: クライアントの登録内容に無い scope も与える (不変条件 scopesWithinRegistration)
   - ignoreTokenExpiry: 有効期限を過ぎたアクセストークンでも、UserInfo を返す (不変条件 disclosureLimited)
   - ignoreTokenRevocation: 失効したアクセストークンでも、UserInfo を返す (不変条件 disclosureLimited)
   - neverExpiringToken: アクセストークンの期限を、設定した有効期間より1日長くする (不変条件 disclosureLimited)
@@ -5594,6 +5627,16 @@
 - 根拠にする不変条件:
   - session/invariant/consent-required 必要な同意なしにコードを発行しない。求められた scope のすべてに、発行したアカウント、クライアント、登録内容の出どころの組の同意が記録されている
 
+### saniwa/client-document/scope-by-setting: 文書で登録するクライアントに許可する scope は、文書の値を使わず、OP の設定で決める
+
+- 理由: 文書はクライアント自身が書くため、文書の scope の値を根拠にすると、クライアントが自分に権限を与えることになる。saniwa は、文書の scope の値を読まず、設定 documentClientScopes の値を登録内容の scope とする。既定は openid だけとし、ほかの scope は配備ごとに加える。設定が openid を含まなければ、OP を起動させない。
+- 関係する要求: rfc6749/scope/client-identity、rfc9700/access-token/minimum-privilege
+- 根拠にする制約:
+  - session/client-document/scopes 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない
+  - session/config/document-client-scopes 文書で登録するクライアントに許可する scope は openid を含む
+- 根拠にする不変条件:
+  - なし
+
 ### saniwa/client-document/screens: 文書の取得が一時的に失敗した場合と、文書を受け入れない場合は、異なる理由の画面を HTTP 400 で返す
 
 - 理由: 文書が無い場合は、時間をおいた再試行で成功することがある。検証に失敗した場合は、クライアントの提供元が文書を直すまで成功しない。利用者への案内が異なるため、saniwa は、画面の理由を ClientDocumentUnavailable と ClientDocumentRejected に分ける。設定が Disabled の場合と、client_id が文書の URL として正しくない場合は、UnknownClient とする。どの場合もリダイレクトしない。認可エンドポイントで返す状態コードを、草案は定めない。リクエストが指定した URL の失敗でサーバーのエラーを増やさないよう、saniwa は 400 を返す。検証の失敗の詳細は画面に示さず、外側の層が documentRegistration の結果をログに残す。CIMD の -03 の 6.1 は、通信の失敗とタイムアウトを一時的な失敗の例に挙げ、取得できたが不正な文書を恒久的な失敗とする。同じ節は、状態コードごとの分類を定めていない。このため saniwa が分類を決めた。saniwa は、状態コードが 408、429、500 から 599 の場合を一時的な失敗とし、画面の理由を ClientDocumentUnavailable とする。saniwa は、404 と 410 を含むほかの 200 以外の状態コードと、文書の検証の失敗を、ClientDocumentRejected とする。RFC 9110 は、503 を一時的な過負荷か保守とし、408 では再送を認める。RFC 6585 は、429 で待ち時間を示せるとする。RFC 9110 は、500、502、504 が一時的か恒久的かを書いていない。saniwa は、サーバー側の失敗は再試行で成功する場合があると判断して、これらを一時的な失敗に含めた。404 は、一時的か恒久的かを示さない状態コードである (RFC 9110 の 15.5.5)。saniwa は、404 は client_id の誤りで返ることが多いと判断して、提供元への連絡を案内する側に残した。
@@ -5682,7 +5725,7 @@
 - 関係する要求: oidc-dcr/application-type/native-schemes
 - 根拠にする制約:
   - session/registration/application-type-default application_type が省略されていれば web とする
-  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
 - 根拠にする不変条件:
   - なし
 
@@ -5702,7 +5745,7 @@
 - 根拠にする制約:
   - session/client-auth/public 公開クライアントは、認証情報を付けない場合だけ受け付ける
   - session/pkce/public-required 公開クライアントには、設定によらず PKCE を必須とする
-  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
 - 根拠にする不変条件:
   - なし
 
@@ -5721,6 +5764,7 @@
 - 根拠にする制約:
   - session/config/access-token-lifetime アクセストークンの有効期間は、1秒以上1時間以下とする
   - session/config/code-lifetime 認可コードの有効期間は、1秒以上10分以下とする
+  - session/config/document-client-scopes 文書で登録するクライアントに許可する scope は openid を含む
   - session/config/endpoints エンドポイントは互いに異なる https の URL で、クエリもフラグメントも userinfo も含まない
   - session/config/id-token-lifetime ID Token の有効期間は、1秒以上86400秒以下とする
   - session/config/issuer 発行者の識別子は https の URL で、クエリもフラグメントも userinfo も含まない
@@ -5999,6 +6043,7 @@
   - session/model/metadata-value-representatives メタデータの値を代表値で検査する
   - session/model/nonce-representatives nonce を代表値で検査する
   - session/model/phone-number-representatives 電話番号を代表値で検査する
+  - session/model/registered-scopes-table 登録する scope の解析を、代表値の対応表に置き換える
   - session/model/requested-scopes-table scope の分解を、代表値の対応表に置き換える
   - session/model/response-type-representatives response_type を代表値で検査する
   - session/model/scope-param-representatives scope を代表値で検査する
@@ -6326,7 +6371,16 @@
 
 - 理由: クライアント c1 は application_type を省略し (web になる)、https://client.example/callback を登録する。c2 は web で、その末尾にスラッシュを足した値を登録する。c3 はネイティブで、独自スキームの com.example.app:/callback と http://127.0.0.1:8080/callback と https://127.0.0.1:8443/callback を登録する。c4 は web で、https://127.0.0.1:8443/callback を登録する。末尾のスラッシュだけが違う値、独自スキーム、ループバックのポートだけが違う値、web のクライアントの loopback のホストと、ネイティブクライアントの https の loopback のホスト (ポートの例外の対象にならない) を、完全一致の検査が区別できるようにするため、saniwa が決めた。
 - 根拠にする制約:
-  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
+- 根拠にする不変条件:
+  - なし
+
+### saniwa/registration/scope-values: 登録する scope に対応しない値があれば、無視せず誤りにする
+
+- 理由: 登録する値は、組み込むアプリケーションかその管理者が決める。誤った値を無視すると、許可したつもりの scope が許可されず、原因がトークン応答の scope にしか現れない。このため saniwa は、登録する値の文字列を解析する規則で、対応しない値を失敗にする。空の要素と同じ値の重複は、認可リクエストの scope と同じく扱う。
+- 関係する要求: rfc6749/scope/client-identity
+- 根拠にする制約:
+  - session/registration/scope-unknown-rejected 登録する scope に対応しない値があれば、無視せず失敗にする
 - 根拠にする不変条件:
   - なし
 
@@ -6603,15 +6657,36 @@
 - 根拠にする不変条件:
   - なし
 
+### saniwa/scope/limited-by-registration: クライアントの登録内容に無い scope は、エラーにせず除いて認可リクエストを続ける
+
+- 理由: RFC 6749 の3.3は、認可サーバーの方針に基づいて、要求された scope の一部か全部を無視することを認める。10.3は、要求された scope の扱いを決めるときにクライアントの身元を考慮し、要求より小さい権限を与えることを認める。saniwa は、理解しない scope を無視する扱いとそろえ、登録に無い scope も除いて続ける。除いた結果は、トークン応答の scope でクライアントに伝わる。除いた後に openid が無ければ、openid の無いリクエストと同じく invalid_scope で拒否する。同意画面、同意の記録、認可コード、アクセストークン、UserInfo は、除いた後の scope だけを扱う。
+- 関係する要求: rfc6749/scope/client-identity、rfc6749/scope/may-ignore、rfc6749/token-response/scope、rfc9700/access-token/minimum-privilege
+- 根拠にする制約:
+  - session/registration/clients クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する
+  - session/start/registered-scope 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く
+- 根拠にする不変条件:
+  - session/invariant/scopes-within-registration 認可リクエスト、認可コード、アクセストークンの scope は、クライアントの登録内容に含まれる
+
 ### saniwa/scope/openid-required: openid を含まない認可リクエストは、invalid_scope で拒否する
 
 - 理由: scope に openid が無いときの動作を、Core は定めない。ID Token を返さない OAuth 2.0 の認可リクエストは扱わず、拒否する。発行したすべてのコードが、認証リクエストに対するものになる。
 - 関係する要求: oidc-core/scope/openid、oidc-core/scope/unknown-ignored、oidc-core/token-request/oidc-request
 - 根拠にする制約:
+  - session/config/document-client-scopes 文書で登録するクライアントに許可する scope は openid を含む
   - session/parameter/scope-openid scope に openid が無ければ、invalid_scope の失敗にする
+  - session/registration/scopes-openid 登録する scope は openid を含む
   - session/scope/openid 認可リクエストの scope は openid を含む
 - 根拠にする不変条件:
   - session/invariant/unsupported-parameters-rejected 形式に合わないか重複したパラメーター、request、request_uri、code 以外の response_type、openid の無い scope、S256 以外の code_challenge_method を含むリクエストは、操作待ちにもコード発行済みにもならず、対応するエラーで失敗する
+
+### saniwa/scope/registration-change: 登録する scope の変更は、次の認可リクエストから適用し、発行済みのものには及ばない
+
+- 理由: 規則は、認可リクエストの開始で登録内容と照合し、除いた後の scope を記録する。コードの交換と UserInfo は、記録した scope を使い、登録内容を読み直さない。このため、登録から scope を減らしても、操作待ちの認可リクエスト、発行済みの認可コードとアクセストークンの scope は変わらない。すぐに権限を取り上げる必要があれば、組み込むアプリケーションが記録を無効にする。
+- 関係する要求: rfc9700/access-token/minimum-privilege
+- 根拠にする制約:
+  - session/start/registered-scope 認可リクエストの scope のうち、クライアントの登録内容に含まれる値だけを使い、ほかは除く
+- 根拠にする不変条件:
+  - なし
 
 ### saniwa/scope/standard: openid、profile、email、address、phone の scope に対応する
 
@@ -6880,6 +6955,7 @@
 - 規則の識別子の型: RegistrationRule
 - 集まりの型: RegistrationFindings
 - 前提の規則: なし
+  - session/registration/scopes-openid 登録する scope は openid を含む [ScopesIncludeOpenid、対象の項目 scopes、違反]
   - session/registration/redirect-uris-present redirect_uri を1つ以上登録する [RedirectUrisPresent、対象の項目 redirectUris、違反]
   - session/registration/native-public-client ネイティブクライアントは、認証情報を登録しない [NativePublicClient、対象の項目 authentication、違反]
 
@@ -6897,6 +6973,7 @@
   - clientPresentation
   - codeDiscardable
   - codeLifetimeAllowed
+  - documentClientScopesAllowed
   - documentReadLimit
   - documentRegistration
   - endpointsAllowed
@@ -6904,6 +6981,7 @@
   - idTokenLifetimeAllowed
   - isClientIdentifierUrl
   - issuerAllowed
+  - parseRegisteredScopes
   - providerMetadata
   - readDestination
   - registeredClientsAllowed

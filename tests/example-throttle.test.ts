@@ -18,7 +18,7 @@ import { createMemoryThrottleStore } from "../examples/typescript-op/store/throt
 import type { ThrottleStore } from "../examples/typescript-op/store/throttle.ts";
 import { equals, err, int, none, ok, ValueMap, ValueSet } from "../generated/typescript/runtime.ts";
 import type { Int, Result } from "../generated/typescript/runtime.ts";
-import { AccountId, ClientAuthentication, ClientId, ClientRegistration, RedirectUri, ServerUri } from "../generated/typescript/session.ts";
+import { AccountId, ClientAuthentication, ClientId, ClientRegistration, RedirectUri, Scope, ServerUri } from "../generated/typescript/session.ts";
 import { callback, clientName, createAuthorization, createBrowser, createProvider, issuer, locationOf, loopback, pageOf, password } from "./support/example-op.ts";
 import type { Browser, Page, Provider } from "./support/example-op.ts";
 import { seedOf } from "./support/seed.ts";
@@ -600,6 +600,7 @@ describe("保存した記録からの再起動", () => {
     name: clientName as RegisteredClient["name"],
     registration: ClientRegistration.of({
       applicationType: none(), redirectUris: ValueSet.of(RedirectUri.from(callback)), authentication: ClientAuthentication.NoAuthentication,
+      scopes: ValueSet.of(Scope.Openid, Scope.Profile),
     }),
   };
   const user: User = { id: AccountId.from("user-alice"), username: Username.from("alice"), password: Password.from(password) };

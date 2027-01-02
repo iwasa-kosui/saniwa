@@ -1,6 +1,6 @@
-import { idType, int, ok, some, ValueMap } from "../../generated/typescript/runtime.ts";
+import { idType, int, ok, some, ValueMap, ValueSet } from "../../generated/typescript/runtime.ts";
 import type { Brand, Int, Result } from "../../generated/typescript/runtime.ts";
-import { AcrValue, AuthenticationContext, ClientIdMetadataDocuments, create, Duration, Endpoints, ServerUri } from "../../generated/typescript/session.ts";
+import { AcrValue, AuthenticationContext, ClientIdMetadataDocuments, create, Duration, Endpoints, Scope, ServerUri } from "../../generated/typescript/session.ts";
 import type { ClientId, ClientRegistration } from "../../generated/typescript/session.ts";
 import { standardExterns } from "../../generated/typescript/standard.ts";
 import { RequestCapacity } from "./domain/authorization-limits.ts";
@@ -86,6 +86,7 @@ export const createProviderConfig = (
     registeredClients: ValueMap.from(clients.map(({ id, registration }) => [id, registration] as const)),
     endpoints,
     clientIdMetadataDocuments: ClientIdMetadataDocuments.Disabled,
+    documentClientScopes: ValueSet.of(Scope.Openid),
   });
   const clientNames = ValueMap.from(clients.map(({ id, name }) => [id, name] as const));
   const browserOrigins = BrowserOrigins.of(clients.map(({ registration }) => registration), rules.effectiveApplicationType);

@@ -171,6 +171,7 @@ public final class SessionProvider {
     Setting.require("requestLifetime", requestLifetimeAllowed(config.requestLifetime()));
     Setting.require("requestCookieLimit", requestCookieLimitAllowed(config.requestCookieLimit()));
     Setting.require("registeredClients", registeredClientsAllowed(config.registeredClients()));
+    Setting.require("documentClientScopes", documentClientScopesAllowed(config.documentClientScopes()));
     Setting.require("issuer", issuerAllowed(config.issuer()));
     Setting.require("idTokenLifetime", idTokenLifetimeAllowed(config.idTokenLifetime()));
     Setting.require("endpoints", endpointsAllowed(config.endpoints()));
@@ -480,9 +481,13 @@ public final class SessionProvider {
     Valid.all(registration);
     return mergeFindings(
       new RegistrationFindings(
-        (/* session/registration/redirect-uris-present */ (registration.redirectUris().size() > 0L)
+        (/* session/registration/scopes-openid */ registration.scopes().contains(Scope.OPENID)
           ? ValueSet.<RegistrationRule>of()
-          : ValueSet.<RegistrationRule>of(RegistrationRule.REDIRECT_URIS_PRESENT)).union(
+          : ValueSet.<RegistrationRule>of(RegistrationRule.SCOPES_INCLUDE_OPENID)).union(
+          /* session/registration/redirect-uris-present */ (registration.redirectUris().size() > 0L)
+            ? ValueSet.of()
+            : ValueSet.of(RegistrationRule.REDIRECT_URIS_PRESENT)
+        ).union(
           /* session/registration/native-public-client */ (!(effectiveApplicationType(registration.applicationType())
             == ApplicationType.NATIVE)
             || registration.authentication().equals(new ClientAuthentication.NoAuthentication()))
@@ -917,13 +922,21 @@ public final class SessionProvider {
     };
   }
 
-  /** 文書から、公開クライアントの登録内容を作る */
+  /** 設定で渡す、文書で登録するクライアントの scope が、openid を含むか判定する */
+  public boolean documentClientScopesAllowed(ValueSet<Scope> scopes) {
+    Valid.all(scopes);
+    // session/config/document-client-scopes: 文書で登録するクライアントに許可する scope は openid を含む
+    return scopes.contains(Scope.OPENID);
+  }
+
+  /** 文書から、公開クライアントの登録内容を作る。scope には、文書の値を使わず documentClientScopes を入れる */
   public ClientRegistration registrationOfDocument(ClientDocument document) {
     Valid.all(document);
     return new ClientRegistration(
       Option.some(documentApplicationType(document)),
       document.redirectUris(),
-      new ClientAuthentication.NoAuthentication()
+      new ClientAuthentication.NoAuthentication(),
+      config.documentClientScopes()
     );
   }
 
@@ -1067,6 +1080,26 @@ public final class SessionProvider {
     );
   }
 
+  /** scope の空白で区切った値に、対応しない値があるか判定する。空の要素は数えない */
+  public boolean hasUnsupportedScope(ScopeParam raw) {
+    Valid.all(raw);
+    ValueSet<ScopeToken> known = SUPPORTED_SCOPES.map(supported -> scopeToken(supported));
+    // session/registration/scope-unknown-rejected: 登録する scope に対応しない値があれば、無視せず失敗にする
+    return ValueList.<ScopeToken>split(raw.value(), " ", ScopeToken::fromSplit).<Boolean>fold(
+      false,
+      (seen, token) -> seen || (!token.equals(ScopeToken.of("")) && !known.contains(token))
+    );
+  }
+
+  /** クライアントに登録する scope の空白で区切った値を、集合にする。大文字小文字を区別し、対応しない値があれば失敗を返す */
+  public Result<ValueSet<Scope>, RegisteredScopeError> parseRegisteredScopes(ScopeParam raw) {
+    Valid.all(raw);
+    if (hasUnsupportedScope(raw)) {
+      return Result.err(RegisteredScopeError.UNKNOWN_VALUE);
+    }
+    return Result.ok(requestedScopes(raw));
+  }
+
   /** 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする */
   public GrantedScope grantedScope(ValueSet<Scope> scopes) {
     Valid.all(scopes);
@@ -1097,9 +1130,9 @@ public final class SessionProvider {
       || SUPPORTED_CHALLENGE_METHODS.contains(params.challengeMethod());
   }
 
-  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める */
-  public Option<RedirectError> parameterError(StartParams params) {
-    Valid.all(params);
+  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。scopes には、理解する scope のうち、クライアントの登録内容に含まれる値を渡す。エラーをリダイレクトで返すかは startFailureOf が決める */
+  public Option<RedirectError> parameterError(StartParams params, ValueSet<Scope> scopes) {
+    Valid.all(params, scopes);
     // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
     if (params.malformed()) {
       return Option.some(RedirectError.INVALID_REQUEST);
@@ -1121,7 +1154,7 @@ public final class SessionProvider {
       return Option.some(RedirectError.UNSUPPORTED_RESPONSE_TYPE);
     }
     // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-    if (!includesOpenid(requestedScopes(params.scope()))) {
+    if (!includesOpenid(scopes)) {
       return Option.some(RedirectError.INVALID_SCOPE);
     }
     if (challengeMethodSupported(params)) {
@@ -1589,7 +1622,7 @@ public final class SessionProvider {
           params.client(),
           registrationSourceOf(params.client()),
           params.redirectUri(),
-          requestedScopes(params.scope()),
+          ValueSet.of(),
           ValueSet.of(),
           params.maxAge(),
           params.idTokenHint(),
@@ -1609,7 +1642,7 @@ public final class SessionProvider {
             params.client(),
             registrationSourceOf(params.client()),
             params.redirectUri(),
-            requestedScopes(params.scope()),
+            ValueSet.of(),
             ValueSet.of(),
             params.maxAge(),
             params.idTokenHint(),
@@ -1621,35 +1654,19 @@ public final class SessionProvider {
           ),
           Option.none()
         );
-        case Option.None() -> switch (parameterError(params)) {
-          // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
-          case Option.Some(var error) -> new Started(
-            new AuthRequest(
-              binding,
-              params.client(),
-              registrationSourceOf(params.client()),
-              params.redirectUri(),
-              requestedScopes(params.scope()),
-              ValueSet.of(),
-              params.maxAge(),
-              params.idTokenHint(),
-              params.codeChallenge(),
-              params.nonce(),
-              params.clientState(),
-              requestExpiryAt(now),
-              new RequestState.Failed(startFailureOf(params.client(), new Failure.Redirected(error)))
-            ),
-            Option.none()
+        case Option.None() -> {
+          ValueSet<Scope> granted = requestedScopes(params.scope()).filter(
+            requested -> /* session/start/registered-scope */ registration.scopes().contains(requested)
           );
-          case Option.None() -> switch (parsePrompt(params.prompt())) {
-            // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
-            case Result.Err(var ignored) -> new Started(
+          yield switch (parameterError(params, granted)) {
+            // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
+            case Option.Some(var error) -> new Started(
               new AuthRequest(
                 binding,
                 params.client(),
                 registrationSourceOf(params.client()),
                 params.redirectUri(),
-                requestedScopes(params.scope()),
+                granted,
                 ValueSet.of(),
                 params.maxAge(),
                 params.idTokenHint(),
@@ -1657,92 +1674,113 @@ public final class SessionProvider {
                 params.nonce(),
                 params.clientState(),
                 requestExpiryAt(now),
-                new RequestState.Failed(
-                  startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
-                )
+                new RequestState.Failed(startFailureOf(params.client(), new Failure.Redirected(error)))
               ),
               Option.none()
             );
-            case Result.Ok(var prompts) -> {
-              if (hasPromptConflict(prompts)) {
-                yield new Started(
-                  new AuthRequest(
-                    binding,
-                    params.client(),
-                    registrationSourceOf(params.client()),
-                    params.redirectUri(),
-                    requestedScopes(params.scope()),
-                    prompts,
-                    params.maxAge(),
-                    params.idTokenHint(),
-                    params.codeChallenge(),
-                    params.nonce(),
-                    params.clientState(),
-                    requestExpiryAt(now),
-                    new RequestState.Failed(
-                      startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
-                    )
-                  ),
-                  Option.none()
-                );
-              }
-              // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
-              if (params.codeChallenge().equals(Option.<CodeChallenge>none())
-                && pkceRequired(settings, registration.authentication())) {
-                yield new Started(
-                  new AuthRequest(
-                    binding,
-                    params.client(),
-                    registrationSourceOf(params.client()),
-                    params.redirectUri(),
-                    requestedScopes(params.scope()),
-                    prompts,
-                    params.maxAge(),
-                    params.idTokenHint(),
-                    params.codeChallenge(),
-                    params.nonce(),
-                    params.clientState(),
-                    requestExpiryAt(now),
-                    new RequestState.Failed(
-                      startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
-                    )
-                  ),
-                  Option.none()
-                );
-              }
-              AuthRequest base = new AuthRequest(
-                binding,
-                params.client(),
-                registrationSourceOf(params.client()),
-                params.redirectUri(),
-                requestedScopes(params.scope()),
-                prompts,
-                params.maxAge(),
-                params.idTokenHint(),
-                params.codeChallenge(),
-                params.nonce(),
-                params.clientState(),
-                requestExpiryAt(now),
-                new RequestState.Pending(INITIAL_PENDING)
+            case Option.None() -> switch (parsePrompt(params.prompt())) {
+              // session/start/prompt-rejected: prompt を分解できなければ、invalid_request の失敗にする
+              case Result.Err(var ignored) -> new Started(
+                new AuthRequest(
+                  binding,
+                  params.client(),
+                  registrationSourceOf(params.client()),
+                  params.redirectUri(),
+                  granted,
+                  ValueSet.of(),
+                  params.maxAge(),
+                  params.idTokenHint(),
+                  params.codeChallenge(),
+                  params.nonce(),
+                  params.clientState(),
+                  requestExpiryAt(now),
+                  new RequestState.Failed(
+                    startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                  )
+                ),
+                Option.none()
               );
-              // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
-              yield switch (authorize(base, INITIAL_PENDING, ctx, now)) {
-                case Authorization.Waiting(var pending) -> new Started(
-                  base.withState(new RequestState.Pending(pending)),
-                  Option.none()
+              case Result.Ok(var prompts) -> {
+                if (hasPromptConflict(prompts)) {
+                  yield new Started(
+                    new AuthRequest(
+                      binding,
+                      params.client(),
+                      registrationSourceOf(params.client()),
+                      params.redirectUri(),
+                      granted,
+                      prompts,
+                      params.maxAge(),
+                      params.idTokenHint(),
+                      params.codeChallenge(),
+                      params.nonce(),
+                      params.clientState(),
+                      requestExpiryAt(now),
+                      new RequestState.Failed(
+                        startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                      )
+                    ),
+                    Option.none()
+                  );
+                }
+                // session/start/pkce-missing: PKCE が必須のクライアントのリクエストに code_challenge が無ければ、invalid_request の失敗にする
+                if (params.codeChallenge().equals(Option.<CodeChallenge>none())
+                  && pkceRequired(settings, registration.authentication())) {
+                  yield new Started(
+                    new AuthRequest(
+                      binding,
+                      params.client(),
+                      registrationSourceOf(params.client()),
+                      params.redirectUri(),
+                      granted,
+                      prompts,
+                      params.maxAge(),
+                      params.idTokenHint(),
+                      params.codeChallenge(),
+                      params.nonce(),
+                      params.clientState(),
+                      requestExpiryAt(now),
+                      new RequestState.Failed(
+                        startFailureOf(params.client(), new Failure.Redirected(RedirectError.INVALID_REQUEST))
+                      )
+                    ),
+                    Option.none()
+                  );
+                }
+                AuthRequest base = new AuthRequest(
+                  binding,
+                  params.client(),
+                  registrationSourceOf(params.client()),
+                  params.redirectUri(),
+                  granted,
+                  prompts,
+                  params.maxAge(),
+                  params.idTokenHint(),
+                  params.codeChallenge(),
+                  params.nonce(),
+                  params.clientState(),
+                  requestExpiryAt(now),
+                  new RequestState.Pending(INITIAL_PENDING)
                 );
-                case Authorization.Granted(var code) -> new Started(
-                  base.withState(new RequestState.Issued(codeId)),
-                  Option.some(code)
-                );
-                case Authorization.Rejected(var failure) -> new Started(
-                  base.withState(new RequestState.Failed(startFailureOf(params.client(), failure))),
-                  Option.none()
-                );
-              };
-            }
+                // session/start/authorization-outcome: 認可の結果を、リクエストの状態に対応づける
+                yield switch (authorize(base, INITIAL_PENDING, ctx, now)) {
+                  case Authorization.Waiting(var pending) -> new Started(
+                    base.withState(new RequestState.Pending(pending)),
+                    Option.none()
+                  );
+                  case Authorization.Granted(var code) -> new Started(
+                    base.withState(new RequestState.Issued(codeId)),
+                    Option.some(code)
+                  );
+                  case Authorization.Rejected(var failure) -> new Started(
+                    base.withState(new RequestState.Failed(startFailureOf(params.client(), failure))),
+                    Option.none()
+                  );
+                };
+              }
+            };
           };
-        };
+        }
       };
     };
   }

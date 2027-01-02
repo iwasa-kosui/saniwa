@@ -1,8 +1,8 @@
-import { applies, bool, byDecision, constant, constraint, fn1, ifElse, join, letIn, listFilter, listLit, matchEnum, setLit, setOf, split } from "../../src/dsl/core.ts";
+import { applies, bool, boolT, byDecision, constant, constraint, err, fn1, ifElse, join, letIn, listFilter, listLit, matchEnum, ok, resultOf, setLit, setOf, split } from "../../src/dsl/core.ts";
 import type { FnSpec, P, T } from "../../src/dsl/core.ts";
 import * as dec from "./decisions.ts";
 import * as rq from "./requirements.ts";
-import { GrantedScope, Scope, scopeMembers, ScopeParam, ScopeToken } from "./types.ts";
+import { GrantedScope, RegisteredScopeError, Scope, scopeMembers, ScopeParam, ScopeToken } from "./types.ts";
 
 const param = <A>(name: string, t: T<A>): P<A> => [name, t];
 const spec = (name: string, summary: string): FnSpec => ({ name, summary });
@@ -65,6 +65,35 @@ export const requestedScopes = fn1(
     ),
 );
 
+export const hasUnsupportedScope = fn1(
+  spec("hasUnsupportedScope", "scope の空白で区切った値に、対応しない値があるか判定する。空の要素は数えない"),
+  param("raw", ScopeParam),
+  boolT,
+  (raw) =>
+    letIn("known", supportedScopes.map("supported", (supported) => scopeToken.call(supported)), (known) =>
+      constraint(
+        {
+          id: "session/registration/scope-unknown-rejected",
+          title: "登録する scope に対応しない値があれば、無視せず失敗にする",
+          basis: [byDecision(dec.registeredScopeStrict)],
+        },
+        split(raw, " ", ScopeToken).listFold(bool(false), "seen", "token", (seen, token) =>
+          seen.or(token.neq(ScopeToken.lit("")).and(known.contains(token).not()))),
+      )),
+);
+
+export const parseRegisteredScopes = fn1(
+  spec("parseRegisteredScopes", "クライアントに登録する scope の空白で区切った値を、集合にする。大文字小文字を区別し、対応しない値があれば失敗を返す"),
+  param("raw", ScopeParam),
+  resultOf(setOf(Scope), RegisteredScopeError),
+  (raw) =>
+    ifElse(
+      hasUnsupportedScope.call(raw),
+      err(setOf(Scope), RegisteredScopeError.of("UnknownValue")),
+      ok(requestedScopes.call(raw), RegisteredScopeError),
+    ),
+);
+
 export const grantedScope = fn1(
   spec("grantedScope", "与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする"),
   param("scopes", setOf(Scope)),
@@ -88,4 +117,4 @@ export const grantedScope = fn1(
 
 export const scopeConsts = [supportedScopes] as const;
 
-export const scopeFns = [scopeToken, requestedScopes, grantedScope] as const;
+export const scopeFns = [scopeToken, requestedScopes, hasUnsupportedScope, parseRegisteredScopes, grantedScope] as const;

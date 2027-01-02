@@ -10,7 +10,7 @@ import { systemRandom } from "../examples/typescript-op/host/random.ts";
 import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import { createMemoryThrottleStore } from "../examples/typescript-op/store/throttle.ts";
 import { int, none, ValueSet } from "../generated/typescript/runtime.ts";
-import { ClientAuthentication, ClientId, ClientRegistration, RedirectUri, ServerUri } from "../generated/typescript/session.ts";
+import { ClientAuthentication, ClientId, ClientRegistration, RedirectUri, Scope, ServerUri } from "../generated/typescript/session.ts";
 import {
   authorizeWithLogin, callback, clientName, codeOf, createAuthorization, createBrowser, createProvider, formBody, issuer, locationOf, loginCookieName, loopback,
   pageOf, password,
@@ -246,6 +246,7 @@ describe("認可リクエストの制限の設定", () => {
     name: ClientName.from(clientName),
     registration: ClientRegistration.of({
       applicationType: none(), redirectUris: ValueSet.of(RedirectUri.from(callback)), authentication: ClientAuthentication.NoAuthentication,
+      scopes: ValueSet.of(Scope.Openid, Scope.Profile),
     }),
   };
   const composed = async (requestCapacity?: number) => createOpenIdProvider({

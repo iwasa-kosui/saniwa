@@ -17,7 +17,7 @@ import { createMemoryStore } from "../examples/typescript-op/store/memory.ts";
 import type { Store } from "../examples/typescript-op/store/memory.ts";
 import { equals, int, none, some, ValueSet } from "../generated/typescript/runtime.ts";
 import {
-  ApplicationType, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, ServerUri,
+  ApplicationType, ClientAuthentication, ClientId, ClientRegistration, ClientSecret, OpSettings, PkceRequirement, RedirectUri, Scope, ServerUri,
 } from "../generated/typescript/session.ts";
 import { standardExterns } from "../generated/typescript/standard.ts";
 import {
@@ -40,6 +40,7 @@ const registrationOf = (
     applicationType: applicationType === undefined ? none() : some(applicationType),
     redirectUris: ValueSet.from(redirectUris.map((uri) => RedirectUri.from(uri))),
     authentication,
+    scopes: ValueSet.of(Scope.Openid, Scope.Profile),
   });
 
 const clientOf = (id: string, registration: ClientRegistration): RegisteredClient => ({ id: ClientId.from(id), name: ClientName.from(id), registration });

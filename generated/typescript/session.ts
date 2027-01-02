@@ -120,6 +120,9 @@ export const NoRedirectReason = {
 export type PromptError = "UnknownValue";
 export const PromptError = { UnknownValue: "UnknownValue" } as const;
 
+export type RegisteredScopeError = "UnknownValue";
+export const RegisteredScopeError = { UnknownValue: "UnknownValue" } as const;
+
 export type Refusal =
   "WrongBrowser"
   | "NotPending"
@@ -561,13 +564,15 @@ export type ClientRegistration = $.Brand<{
   readonly applicationType: $.Option<ApplicationType>;
   readonly redirectUris: $.ValueSet<RedirectUri>;
   readonly authentication: ClientAuthentication;
+  readonly scopes: $.ValueSet<Scope>;
 }, "ClientRegistration">;
 export const ClientRegistration = {
   of: (fields: $.Fields<ClientRegistration>): ClientRegistration =>
     ({
       applicationType: fields.applicationType,
       redirectUris: fields.redirectUris,
-      authentication: fields.authentication
+      authentication: fields.authentication,
+      scopes: fields.scopes
     } as ClientRegistration),
 };
 
@@ -1233,7 +1238,8 @@ export type RegistrationRule =
   | "WebNoCustomScheme"
   | "NativeHttpLoopbackOnly"
   | "NativeSchemeHasPeriod"
-  | "NativeLocalhostWarned";
+  | "NativeLocalhostWarned"
+  | "ScopesIncludeOpenid";
 export const RegistrationRule = {
   RedirectUrisPresent: "RedirectUrisPresent",
   NativePublicClient: "NativePublicClient",
@@ -1244,7 +1250,8 @@ export const RegistrationRule = {
   WebNoCustomScheme: "WebNoCustomScheme",
   NativeHttpLoopbackOnly: "NativeHttpLoopbackOnly",
   NativeSchemeHasPeriod: "NativeSchemeHasPeriod",
-  NativeLocalhostWarned: "NativeLocalhostWarned"
+  NativeLocalhostWarned: "NativeLocalhostWarned",
+  ScopesIncludeOpenid: "ScopesIncludeOpenid"
 } as const;
 
 export type RegistrationFindings = $.Brand<{
@@ -1854,6 +1861,12 @@ export const RegistrationRuleDefinitions: Readonly<Record<RegistrationRule, Rule
     field: "redirectUris",
     severity: "warning"
   },
+  ScopesIncludeOpenid: {
+    constraint: "session/registration/scopes-openid",
+    title: "登録する scope は openid を含む",
+    field: "scopes",
+    severity: "violation"
+  },
 };
 
 /** session/redirect-uri/loopback-hosts: ループバックのホストは 127.0.0.1、[::1]、localhost とする */
@@ -2039,12 +2052,14 @@ export type Config = {
   readonly idTokenLifetime: Duration;
   /** session/config/authentication-context: 設定の時刻より後のすべてのログインが満たす認証の水準を、配備ごとに1つまで決める */
   readonly authenticationContext: $.Option<AuthenticationContext>;
-  /** session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法を固定する */
+  /** session/registration/clients: クライアントごとに application_type、登録済みの redirect_uri、認証の方法、要求できる scope を固定する */
   readonly registeredClients: $.ValueMap<ClientId, ClientRegistration>;
   /** session/config/endpoints-value: エンドポイントの URL を、配備ごとに決める */
   readonly endpoints: Endpoints;
   /** session/config/client-id-metadata-documents: クライアントのメタデータ文書による登録を使うかを、配備ごとに決める */
   readonly clientIdMetadataDocuments: ClientIdMetadataDocuments;
+  /** session/client-document/scopes: 文書で登録するクライアントに許可する scope は openid だけとし、文書の scope の値は使わない */
+  readonly documentClientScopes: $.ValueSet<Scope>;
 };
 
 /** モデル検査で使う設定。本番では使わない */
@@ -2064,7 +2079,8 @@ export const modelConfig: Config = {
       ClientRegistration.of({
         applicationType: $.none<ApplicationType>(),
         redirectUris: $.ValueSet.of<RedirectUri>("https://client.example/callback" as RedirectUri),
-        authentication: ClientAuthentication.SecretBasic("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ" as SecretDigest)
+        authentication: ClientAuthentication.SecretBasic("SEo5Oba9s6cF06CdL5Qqorx0wpXIDpia33J-AUzdFwQ" as SecretDigest),
+        scopes: $.ValueSet.of<Scope>(Scope.Openid, Scope.Profile, Scope.Email, Scope.Address, Scope.Phone)
       })
     ],
     [
@@ -2072,7 +2088,8 @@ export const modelConfig: Config = {
       ClientRegistration.of({
         applicationType: $.some<ApplicationType>(ApplicationType.Web),
         redirectUris: $.ValueSet.of<RedirectUri>("https://client.example/callback/" as RedirectUri),
-        authentication: ClientAuthentication.SecretPost("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4" as SecretDigest)
+        authentication: ClientAuthentication.SecretPost("vkQFZd9v6QSgA2ovLfLpPJgAY_JFGmmFAZzWD5ZosZ4" as SecretDigest),
+        scopes: $.ValueSet.of<Scope>(Scope.Openid, Scope.Profile)
       })
     ],
     [
@@ -2084,7 +2101,8 @@ export const modelConfig: Config = {
           "http://127.0.0.1:8080/callback" as RedirectUri,
           "https://127.0.0.1:8443/callback" as RedirectUri
         ),
-        authentication: ClientAuthentication.NoAuthentication
+        authentication: ClientAuthentication.NoAuthentication,
+        scopes: $.ValueSet.of<Scope>(Scope.Openid, Scope.Profile, Scope.Email, Scope.Address, Scope.Phone)
       })
     ],
     [
@@ -2092,7 +2110,8 @@ export const modelConfig: Config = {
       ClientRegistration.of({
         applicationType: $.some<ApplicationType>(ApplicationType.Web),
         redirectUris: $.ValueSet.of<RedirectUri>("https://127.0.0.1:8443/callback" as RedirectUri),
-        authentication: ClientAuthentication.NoAuthentication
+        authentication: ClientAuthentication.NoAuthentication,
+        scopes: $.ValueSet.of<Scope>(Scope.Openid, Scope.Profile, Scope.Email, Scope.Address, Scope.Phone)
       })
     ]
   ),
@@ -2103,6 +2122,7 @@ export const modelConfig: Config = {
     jwks: "https://op.example/jwks" as ServerUri
   }),
   clientIdMetadataDocuments: ClientIdMetadataDocuments.Enabled,
+  documentClientScopes: $.ValueSet.of<Scope>(Scope.Openid),
 };
 
 export const create = (externs: Externs, config: Config) => {
@@ -2116,7 +2136,8 @@ export const create = (externs: Externs, config: Config) => {
     authenticationContext,
     registeredClients,
     endpoints,
-    clientIdMetadataDocuments
+    clientIdMetadataDocuments,
+    documentClientScopes
   } = config;
 
   /** S256 の code_challenge を code_verifier から計算する */
@@ -2457,9 +2478,13 @@ export const create = (externs: Externs, config: Config) => {
   const registrationFindings = (registration: ClientRegistration): RegistrationFindings => {
     return mergeFindings(
       RegistrationFindings.of({
-        violations: ((/* session/registration/redirect-uris-present */ (registration.redirectUris.size > $.int(0)))
+        violations: ((/* session/registration/scopes-openid */ registration.scopes.has(Scope.Openid))
           ? $.ValueSet.of<RegistrationRule>()
-          : $.ValueSet.of<RegistrationRule>(RegistrationRule.RedirectUrisPresent)).union(
+          : $.ValueSet.of<RegistrationRule>(RegistrationRule.ScopesIncludeOpenid)).union(
+          (/* session/registration/redirect-uris-present */ (registration.redirectUris.size > $.int(0)))
+            ? $.ValueSet.of<RegistrationRule>()
+            : $.ValueSet.of<RegistrationRule>(RegistrationRule.RedirectUrisPresent)
+        ).union(
           (/* session/registration/native-public-client */ (!(effectiveApplicationType(registration.applicationType) ===
             ApplicationType.Native) ||
             ($.isKind(registration.authentication, "NoAuthentication"))))
@@ -2985,12 +3010,19 @@ export const create = (externs: Externs, config: Config) => {
     }
   };
 
-  /** 文書から、公開クライアントの登録内容を作る */
+  /** 設定で渡す、文書で登録するクライアントの scope が、openid を含むか判定する */
+  const documentClientScopesAllowed = (scopes: $.ValueSet<Scope>): boolean => {
+    // session/config/document-client-scopes: 文書で登録するクライアントに許可する scope は openid を含む
+    return scopes.has(Scope.Openid);
+  };
+
+  /** 文書から、公開クライアントの登録内容を作る。scope には、文書の値を使わず documentClientScopes を入れる */
   const registrationOfDocument = (document: ClientDocument): ClientRegistration => {
     return ClientRegistration.of({
       applicationType: $.some<ApplicationType>(documentApplicationType(document)),
       redirectUris: document.redirectUris,
-      authentication: ClientAuthentication.NoAuthentication
+      authentication: ClientAuthentication.NoAuthentication,
+      scopes: documentClientScopes
     });
   };
 
@@ -3185,6 +3217,25 @@ export const create = (externs: Externs, config: Config) => {
     );
   };
 
+  /** scope の空白で区切った値に、対応しない値があるか判定する。空の要素は数えない */
+  const hasUnsupportedScope = (raw: ScopeParam): boolean => {
+    const known = supportedScopes.map((supported) => scopeToken(supported));
+    // session/registration/scope-unknown-rejected: 登録する scope に対応しない値があれば、無視せず失敗にする
+    return $.foldList<boolean, ScopeToken>(
+      $.split<ScopeToken>(raw, " "),
+      false,
+      (seen, token) => seen || ((token !== ("" as ScopeToken)) && !known.has(token))
+    );
+  };
+
+  /** クライアントに登録する scope の空白で区切った値を、集合にする。大文字小文字を区別し、対応しない値があれば失敗を返す */
+  const parseRegisteredScopes = (raw: ScopeParam): $.Result<$.ValueSet<Scope>, RegisteredScopeError> => {
+    if (hasUnsupportedScope(raw)) {
+      return $.err<$.ValueSet<Scope>, RegisteredScopeError>(RegisteredScopeError.UnknownValue);
+    }
+    return $.ok<$.ValueSet<Scope>, RegisteredScopeError>(requestedScopes(raw));
+  };
+
   /** 与えた scope を、openid、profile、email、address、phone の順に空白で区切った文字列にする */
   const grantedScope = (scopes: $.ValueSet<Scope>): GrantedScope => {
     const given = scopes.map((scope) => scopeToken(scope));
@@ -3216,8 +3267,8 @@ export const create = (externs: Externs, config: Config) => {
       supportedChallengeMethods.has(params.challengeMethod);
   };
 
-  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。エラーをリダイレクトで返すかは startFailureOf が決める */
-  const parameterError = (params: StartParams): $.Option<RedirectError> => {
+  /** 宛先と prompt 以外のパラメーターを検証し、受け付けられなければ、エラーを返す。scopes には、理解する scope のうち、クライアントの登録内容に含まれる値を渡す。エラーをリダイレクトで返すかは startFailureOf が決める */
+  const parameterError = (params: StartParams, scopes: $.ValueSet<Scope>): $.Option<RedirectError> => {
     // session/parameter/malformed: 形式に合わないか重複したパラメーターがあれば、invalid_request の失敗にする
     if (params.malformed) {
       return $.some<RedirectError>(RedirectError.InvalidRequest);
@@ -3239,7 +3290,7 @@ export const create = (externs: Externs, config: Config) => {
       return $.some<RedirectError>(RedirectError.UnsupportedResponseType);
     }
     // session/parameter/scope-openid: scope に openid が無ければ、invalid_scope の失敗にする
-    if (!includesOpenid(requestedScopes(params.scope))) {
+    if (!includesOpenid(scopes)) {
       return $.some<RedirectError>(RedirectError.InvalidScope);
     }
     if (challengeMethodSupported(params)) {
@@ -3763,7 +3814,7 @@ export const create = (externs: Externs, config: Config) => {
             client: params.client,
             source: registrationSourceOf(params.client),
             redirectUri: params.redirectUri,
-            scopes: requestedScopes(params.scope),
+            scopes: $.ValueSet.of<Scope>(),
             prompts: $.ValueSet.of<Prompt>(),
             maxAge: params.maxAge,
             idTokenHint: params.idTokenHint,
@@ -3789,7 +3840,7 @@ export const create = (externs: Externs, config: Config) => {
                 client: params.client,
                 source: registrationSourceOf(params.client),
                 redirectUri: params.redirectUri,
-                scopes: requestedScopes(params.scope),
+                scopes: $.ValueSet.of<Scope>(),
                 prompts: $.ValueSet.of<Prompt>(),
                 maxAge: params.maxAge,
                 idTokenHint: params.idTokenHint,
@@ -3803,7 +3854,10 @@ export const create = (externs: Externs, config: Config) => {
             });
           }
           case "None": {
-            const $3 = parameterError(params);
+            const granted = requestedScopes(params.scope).filter(
+              (requested) => /* session/start/registered-scope */ registration.scopes.has(requested)
+            );
+            const $3 = parameterError(params, granted);
             switch ($3.kind) {
               case "Some": {
                 // session/start/parameter-rejected: 宛先が正しく、ほかのパラメーターを受け付けられなければ、そのエラーの失敗にする
@@ -3814,7 +3868,7 @@ export const create = (externs: Externs, config: Config) => {
                     client: params.client,
                     source: registrationSourceOf(params.client),
                     redirectUri: params.redirectUri,
-                    scopes: requestedScopes(params.scope),
+                    scopes: granted,
                     prompts: $.ValueSet.of<Prompt>(),
                     maxAge: params.maxAge,
                     idTokenHint: params.idTokenHint,
@@ -3838,7 +3892,7 @@ export const create = (externs: Externs, config: Config) => {
                         client: params.client,
                         source: registrationSourceOf(params.client),
                         redirectUri: params.redirectUri,
-                        scopes: requestedScopes(params.scope),
+                        scopes: granted,
                         prompts: $.ValueSet.of<Prompt>(),
                         maxAge: params.maxAge,
                         idTokenHint: params.idTokenHint,
@@ -3862,7 +3916,7 @@ export const create = (externs: Externs, config: Config) => {
                           client: params.client,
                           source: registrationSourceOf(params.client),
                           redirectUri: params.redirectUri,
-                          scopes: requestedScopes(params.scope),
+                          scopes: granted,
                           prompts: prompts,
                           maxAge: params.maxAge,
                           idTokenHint: params.idTokenHint,
@@ -3886,7 +3940,7 @@ export const create = (externs: Externs, config: Config) => {
                           client: params.client,
                           source: registrationSourceOf(params.client),
                           redirectUri: params.redirectUri,
-                          scopes: requestedScopes(params.scope),
+                          scopes: granted,
                           prompts: prompts,
                           maxAge: params.maxAge,
                           idTokenHint: params.idTokenHint,
@@ -3906,7 +3960,7 @@ export const create = (externs: Externs, config: Config) => {
                       client: params.client,
                       source: registrationSourceOf(params.client),
                       redirectUri: params.redirectUri,
-                      scopes: requestedScopes(params.scope),
+                      scopes: granted,
                       prompts: prompts,
                       maxAge: params.maxAge,
                       idTokenHint: params.idTokenHint,
@@ -6617,6 +6671,7 @@ export const create = (externs: Externs, config: Config) => {
   $.requireConfig("requestLifetime", requestLifetimeAllowed(requestLifetime));
   $.requireConfig("requestCookieLimit", requestCookieLimitAllowed(requestCookieLimit));
   $.requireConfig("registeredClients", registeredClientsAllowed(registeredClients));
+  $.requireConfig("documentClientScopes", documentClientScopesAllowed(documentClientScopes));
   $.requireConfig("issuer", issuerAllowed(issuer));
   $.requireConfig("idTokenLifetime", idTokenLifetimeAllowed(idTokenLifetime));
   $.requireConfig("endpoints", endpointsAllowed(endpoints));
@@ -6678,6 +6733,7 @@ export const create = (externs: Externs, config: Config) => {
     documentAddressFailure,
     documentFailureOf,
     documentApplicationType,
+    documentClientScopesAllowed,
     registrationOfDocument,
     acceptedRegistration,
     documentRegistration,
@@ -6689,6 +6745,8 @@ export const create = (externs: Externs, config: Config) => {
     pkceRequired,
     scopeToken,
     requestedScopes,
+    hasUnsupportedScope,
+    parseRegisteredScopes,
     grantedScope,
     includesOpenid,
     challengeMethodSupported,

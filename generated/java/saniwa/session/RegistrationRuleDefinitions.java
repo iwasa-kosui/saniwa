@@ -67,6 +67,12 @@ public final class RegistrationRuleDefinitions {
         "redirectUris",
         RuleDefinition.Severity.WARNING
       );
+      case SCOPES_INCLUDE_OPENID -> new RuleDefinition(
+        "session/registration/scopes-openid",
+        "登録する scope は openid を含む",
+        "scopes",
+        RuleDefinition.Severity.VIOLATION
+      );
     };
   }
 }
